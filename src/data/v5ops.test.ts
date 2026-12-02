@@ -55,7 +55,9 @@ describe("入力の画面で保存する中身", () => {
   });
   const base = { cat: "外食", amount: 1200, date: "2026-11-05", name: "", status: "confirmed" as const, tatekae: 0, memo: "" };
   it("出金：払い方がカードならクレカ明細、口座・PayPay は口座明細（費目から大費目を決める）", () => {
-    expect(spendChange(S, { ...base, pay: "card:smbc" })).toMatchObject({ kind: "addCard", entry: { card: "smbc", group: "variable", category: "外食", amount: 1200, status: "confirmed" } });
+    expect(spendChange(S, { ...base, pay: "card:smbc" })).toMatchObject({ kind: "addCard", entry: { card: "smbc", group: "variable", category: "外食", amount: 1200, status: "confirmed", pay_method: null } });
+    expect(spendChange(S, { ...base, pay: "card:smbc:id" })).toMatchObject({ kind: "addCard", entry: { card: "smbc", pay_method: "id" } });
+    expect(spendChange(S, { ...base, pay: "card:smbc:apple" })).toMatchObject({ kind: "addCard", entry: { card: "smbc", pay_method: "apple" } });
     expect(spendChange(S, { ...base, pay: "bank", cat: "家賃" })).toMatchObject({ kind: "addAccount", entry: { account: "bank", direction: "out", group: "fixed", category: "家賃" } });
     expect(spendChange(S, { ...base, pay: "paypay" })).toMatchObject({ kind: "addAccount", entry: { name: "PayPayチャージ", category: "外食" } });
   });

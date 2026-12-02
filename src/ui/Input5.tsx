@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { addDays, addMonths, bankOn, billsFor, budgetCats, IN_GROUPS, loanAt, PAY_METHOD_LABEL, PAY_METHODS, RESERVE, ymOf, type AccountGroup, type Bill, type Change, type PayMethod, type Status } from "../engine";
+import { addDays, addMonths, bankOn, billsFor, budgetCats, IN_GROUPS, loanAt, PAY_METHOD_LABEL, PAY_METHODS, RESERVE, ymOf, type AccountGroup, type Bill, type Change, type Status } from "../engine";
 import { actions, actions5, type AppData, type Store } from "../data/store";
 import { defaultStatus, incomeChange, spendChange } from "../data/v5ops";
 import { ACCOUNT_GROUP_LABEL, Field, md, money, NumInput, Select, toast, yen } from "./common";
@@ -12,9 +12,18 @@ import type { Open } from "./Sheets";
 export type InputKind = "out" | "in" | "balance" | "plan";
 const KINDS: [InputKind, string][] = [["out", "出金"], ["in", "入金"], ["balance", "残高"], ["plan", "計画"]];
 
-/** 払い方：設定のカード（あとから足せる）・PayPay・口座・財布（財布で使った分）・ATM（口座から引き出した額。仕様書 §3.1） */
-const payOptions = (d: AppData) => [...d.settings.cards.map((c) => `card:${c.id}`), "paypay", "bank", "wallet", "atm"];
-const payLabels = (d: AppData): Record<string, string> => ({ ...Object.fromEntries(d.settings.cards.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", wallet: "財布", atm: "ATM" });
+/**
+ * 払い方（仕様書 §4.3.1）：いつものカード（1枚目）は iD・Apple Pay・タッチ・カードに分けて出す（メールの明細とまとめる手がかり）。
+ * 2枚目からはカードの名前。ほかに PayPay・口座・財布（財布で使った分）・ATM（口座から引き出した額）
+ */
+const payOptions = (d: AppData) => {
+  const [main, ...rest] = d.settings.cards;
+  return [...PAY_METHODS.map((m) => `card:${main.id}:${m}`), ...rest.map((c) => `card:${c.id}`), "paypay", "bank", "wallet", "atm"];
+};
+const payLabels = (d: AppData): Record<string, string> => {
+  const [main, ...rest] = d.settings.cards;
+  return { ...Object.fromEntries(PAY_METHODS.map((m) => [`card:${main.id}:${m}`, PAY_METHOD_LABEL[m]])), ...Object.fromEntries(rest.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", wallet: "財布", atm: "ATM" };
+};
 const PAY_HINT: Record<string, string> = { wallet: "財布で使った分。予算から減り、口座とカードの請求は変わらない", atm: "口座から減るだけで、予算は変わらない" };
 
 /** 予定か確定か。最初の値は日付から決め、本人が切り替えたらその値を使う */
@@ -36,7 +45,9 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
   const cats = budgetCats(s).filter((c) => c !== RESERVE && c !== "現金");
   const [cat, setCat] = useState(cats[0]);
   const [amount, setAmount] = useState<number | "">("");
-  const [pay, setPay] = useState(payOptions(data)[0]);
+  // 前に選んだ払い方を覚えておく
+  const [pay, setPayRaw] = useState(() => { try { const v = localStorage.getItem("gholdengo.pay"); return v && payOptions(data).includes(v) ? v : payOptions(data)[0]; } catch { return payOptions(data)[0]; } });
+  const setPay = (v: string) => { setPayRaw(v); try { localStorage.setItem("gholdengo.pay", v); } catch { /* なし */ } };
   const [date, setDate] = useState(today);
   const [name, setName] = useState("");
   const [status, setStatus, resetStatus] = useStatus(date, today);
@@ -44,12 +55,9 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
   const [tatekae, setTatekae] = useState<number | "">("");
   const [memo, setMemo] = useState("");
   const [refund, setRefund] = useState(true);
-  // カードの決済の方法（iD・タッチ・差し込み/ネット）。メールのお店の名前の後ろ書きと比べて、まとめる相手を絞る（仕様書 §6.2）。前に選んだものを覚えておく
-  const [method, setMethodRaw] = useState<PayMethod>(() => { try { const v = localStorage.getItem("gholdengo.payMethod") as PayMethod; return PAY_METHODS.includes(v) ? v : "id"; } catch { return "id"; } });
-  const setMethod = (m: PayMethod) => { setMethodRaw(m); try { localStorage.setItem("gholdengo.payMethod", m); } catch { /* なし */ } };
   const isCard = pay.startsWith("card:");
   const tk = isCard ? Number(tatekae) || 0 : 0;
-  const change = useMemo<Change | null>(() => (amount ? spendChange(s, { pay, cat, amount, date, name, status, tatekae: tk, memo, method: isCard ? method : null }) : null), [s, pay, cat, amount, date, name, status, tk, memo, isCard, method]);
+  const change = useMemo<Change | null>(() => (amount ? spendChange(s, { pay, cat, amount, date, name, status, tatekae: tk, memo }) : null), [s, pay, cat, amount, date, name, status, tk, memo]);
   const done = async () => {
     // 立て替えた分は、返してもらう予定を口座明細の入金に入れる（未回収立替として余裕額に足す）
     if (tk > 0 && refund) await store.run(() => actions.addAccount({ account: "bank", direction: "in", status: "plan", group: "refund", category: null, name: `立替の返金（${name || cat}）`, date: addDays(date, 7), amount: Math.min(tk, Number(amount) || 0) }));
@@ -66,13 +74,7 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
           {payOptions(data).map((k) => <button key={k} type="button" aria-pressed={pay === k} onClick={() => setPay(k)}>{payLabels(data)[k]}</button>)}
         </div>
       </Field>
-      {isCard && (
-        <Field group label="決済の方法" hint="メールから入る明細とまとめるときの手がかりにします">
-          <div className="seg" role="group" aria-label="決済の方法">
-            {PAY_METHODS.map((m) => <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)}>{PAY_METHOD_LABEL[m]}</button>)}
-          </div>
-        </Field>
-      )}
+
       <div className="grid2">
         <Field label="日付"><input type="date" value={date} onChange={(e) => setDate(e.target.value || today)} /></Field>
         <Field label="名称"><input value={name} onChange={(e) => setName(e.target.value)} placeholder={pay === "paypay" ? "PayPayチャージ" : "お店・商品など"} /></Field>

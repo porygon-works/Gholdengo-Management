@@ -116,7 +116,7 @@ describe("重複の処理（クレカ明細）", () => {
     }
     expect(findMerges([hand, C({ source: "card_flash", amount: 1500, date: "2026-11-02", shop: "テストカフェ" })]).merges).toHaveLength(1);
   });
-  it("手入力で選んだ決済の方法が、メールのお店の名前の後ろ書きと違えばまとめない", () => {
+  it("手入力で選んだ払い方が、メールのお店の名前の後ろ書きと違えばまとめない", () => {
     const idHand = C({ id: "h", amount: 640, date: "2026-11-01", pay_method: "id" });
     const idMail = C({ id: "i", source: "card_flash", amount: 640, date: "2026-11-01", shop: "テストマート／ｉＤ" });
     const nfcMail = C({ id: "n", source: "card_flash", amount: 640, date: "2026-11-01", shop: "テストカフェ／ＮＦＣ" });
@@ -126,11 +126,13 @@ describe("重複の処理（クレカ明細）", () => {
     expect(r.merges[0].patch.pay_method).toBe("id");
     expect(r.review).toHaveLength(0);
     // 差し込み・ネットを選んだら、後ろ書きのない明細だけが相手
-    expect(findMerges([{ ...idHand, pay_method: "plain" }, idMail]).merges).toHaveLength(0);
-    expect(findMerges([{ ...idHand, pay_method: "plain" }, { ...idMail, shop: "SAMPLE.SHOP" }]).merges).toHaveLength(1);
+    expect(findMerges([{ ...idHand, pay_method: "card" }, idMail]).merges).toHaveLength(0);
+    expect(findMerges([{ ...idHand, pay_method: "card" }, { ...idMail, shop: "SAMPLE.SHOP" }]).merges).toHaveLength(1);
+    // Apple Pay は iD にもタッチにもなるので比べない
+    expect(findMerges([{ ...idHand, pay_method: "apple" }, nfcMail]).merges).toHaveLength(1);
     // 選んでいなければ（前の版の手入力）、今までどおり
     expect(findMerges([{ ...idHand, pay_method: null }, nfcMail]).merges).toHaveLength(1);
-    // お店の名前が分からない明細（Mastercard加盟店）は、決済の方法で除かない
+    // お店の名前が分からない明細（Mastercard加盟店）は、払い方で除かない
     expect(findMerges([idHand, { ...nfcMail, shop: "Mastercard加盟店" }]).merges).toHaveLength(1);
   });
   it("定期の予定と、知らないお店で費目のない明細は、金額がぴったりのときだけ聞く", () => {
@@ -148,8 +150,8 @@ describe("重複の処理（クレカ明細）", () => {
     ];
     expect(uncheckedImports(rows, "2026-12-01").map((e) => e.id)).toEqual(["a"]);
   });
-  it("決済の方法をメールのお店の名前から出す", () => {
-    expect(["テストマート／ｉＤ", "テストカフェ／ＮＦＣ", "SAMPLE.SHOP", "Mastercard加盟店", "テスト／QUICPay"].map(payMethodOf)).toEqual(["id", "nfc", "plain", null, null]);
+  it("払い方をメールのお店の名前から出す", () => {
+    expect(["テストマート／ｉＤ", "テストカフェ／ＮＦＣ", "SAMPLE.SHOP", "Mastercard加盟店", "テスト／QUICPay"].map(payMethodOf)).toEqual(["id", "nfc", "card", null, null]);
   });
   it("お店の名前のヒントがあれば費目が違ってもまとめ、費目と大費目は予定に合わせる", () => {
     const plan = C({ id: "p", status: "plan", source: "recurring", amount: 6660, date: "2026-11-10", group: "fixed", category: "定期代", shop: "モバイルSuica" });

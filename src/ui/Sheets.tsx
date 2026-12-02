@@ -83,9 +83,9 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
         <Field label="名称（商品名など）"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="店" hint={fromMail ? "費目を直すと、この店のルールとして覚えます" : undefined}><input value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
       </div>
-      {fromMail ? (mailMethod && <div className="note">決済の方法：{PAY_METHOD_LABEL[mailMethod]}（メールのお店の名前から）</div>) : (
-        <Field group label="決済の方法" hint="メールから入る明細とまとめるときの手がかりにします">
-          <div className="seg" role="group" aria-label="決済の方法">
+      {fromMail ? (mailMethod && <div className="note">払い方：{PAY_METHOD_LABEL[mailMethod]}（メールのお店の名前から）</div>) : (
+        <Field group label="払い方" hint="メールから入る明細とまとめるときの手がかりにします">
+          <div className="seg" role="group" aria-label="払い方">
             {PAY_METHODS.map((m) => <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(method === m ? null : m)}>{PAY_METHOD_LABEL[m]}</button>)}
           </div>
         </Field>

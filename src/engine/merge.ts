@@ -40,10 +40,10 @@ function hints(plan: Entry): string[] {
   return [plan.shop, ...String(plan.name || "").split(/[（）()・＋+、,／/]/)].map((h) => normalizeShop(h)).filter((h) => h.length >= 3);
 }
 
-/** 手入力で選んだ決済の方法と、メールのお店の名前の後ろ書き（／ｉＤ など）が食い違うか。どちらか分からなければ食い違わない */
+/** 手入力で選んだ払い方と、メールのお店の名前の後ろ書き（／ｉＤ など）が食い違うか。どちらか分からないか Apple Pay なら食い違わない */
 function methodConflict(mail: Entry, manual: Entry): boolean {
   const m = manual.pay_method, x = payMethodOf(mail.shop);
-  return !!m && !!x && m !== x;
+  return !!m && m !== "apple" && !!x && m !== x;
 }
 
 function match(hi: Entry, lo: Entry): Match {

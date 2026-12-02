@@ -46,7 +46,7 @@ export function toData(raw: Raw): AppData {
     source: (r.source as CardEntry["source"]) || "manual", source_ref: opt(r.source_ref), merged_into: opt(r.merged_into),
     not_dup: Array.isArray(r.not_dup) ? (r.not_dup as string[]) : [], locked: !!r.locked, recurring_id: opt(r.recurring_id), goal_id: opt(r.goal_id), at: str(r.created_at) || undefined,
     revolved_at: r.revolved_at ? day(r.revolved_at) : null,
-    pay_method: r.pay_method === "id" || r.pay_method === "nfc" || r.pay_method === "plain" ? r.pay_method : null,
+    pay_method: r.pay_method === "id" || r.pay_method === "apple" || r.pay_method === "nfc" || r.pay_method === "card" ? r.pay_method : null,
   }));
   const balances: Balance[] = raw.balances.map((r) => ({ id: str(r.id), date: day(r.date), bank: num(r.bank), cash: num(r.cash), paypay: num(r.paypay), memo: str(r.memo), at: str(r.created_at) }));
   const recurring: Recurring[] = raw.recurring.map((r) => recurringFromRow(r, settings));
