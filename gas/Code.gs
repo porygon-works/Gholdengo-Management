@@ -7,6 +7,9 @@
  *     SUPABASE_SERVICE_KEY  Supabase の service_role キー（RLS を通らない強い鍵。ここ以外に置かない）
  *     OWNER_USER_ID         Supabase の Authentication → Users にある自分のユーザーの UID
  *     SINCE                 この日より前のメールは読まない（例 2026/10/20）。移行したデータと重ならないようにする
+ *     SNAPSHOT_FOLDER_ID    （なくてもよい）書き出しを置く Google ドライブのフォルダの ID（フォルダの URL の folders/ のあと）。
+ *                           入れておけば、フォルダの名前や場所を変えても同じフォルダに置く。なければ「Gholdengo」という名前のフォルダを探す
+ *   このスクリプト自体も Google ドライブのファイル。ゴミ箱に入れるとトリガーが止まるので、フォルダを整理するときは気をつける
  *   表は Supabase の ggmg スキーマにある（プロジェクト porygon-works に複数のアプリの DB をまとめているため）
  *   setup() を1回実行して、15分ごとのトリガー（メールの取り込み）と1時間ごとのトリガー（Google ドライブへの書き出し）を作る
  *
@@ -52,8 +55,13 @@ function exportSnapshot() {
   out.gasExportedAt = new Date().toISOString();
   out.note = 'summary はアプリを最後に開いた時点（appSavedAt）の計算。latestCardEntries は GAS が書き出した時点（gasExportedAt）のクレカ明細（直近45日）';
   out.latestCardEntries = cards.filter(function (e) { return !e.merged_into; });
-  var folders = DriveApp.getFoldersByName(SNAPSHOT_FOLDER);
-  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(SNAPSHOT_FOLDER);
+  var folderId = PropertiesService.getScriptProperties().getProperty('SNAPSHOT_FOLDER_ID');
+  var folder;
+  if (folderId) folder = DriveApp.getFolderById(folderId);
+  else {
+    var folders = DriveApp.getFoldersByName(SNAPSHOT_FOLDER);
+    folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(SNAPSHOT_FOLDER);
+  }
   var files = folder.getFilesByName(SNAPSHOT_FILE);
   var body = JSON.stringify(out, null, 1);
   if (files.hasNext()) files.next().setContent(body);
