@@ -176,7 +176,7 @@ function AccountForm({ store, data, entry, preset, onClose, switcher }: { store:
         {(["confirmed", "plan"] as Status[]).map((x) => <button key={x} type="button" aria-pressed={status === x} onClick={() => setStatus(x)}>{x === "plan" ? "予定" : "確定"}</button>)}
       </div>
       <div className="grid2">
-        {account === "wallet" && <Field label="口座" hint="財布は管理しません（記録として残すだけ）"><Select value={account} options={["bank", "wallet"] as Account[]} labels={{ bank: "口座", wallet: "財布" }} onChange={setAccount} /></Field>}
+        {account === "wallet" && <Field label="口座" hint="財布の残高は持たない。財布の出金は予算に数え、口座は変わらない"><Select value={account} options={["bank", "wallet"] as Account[]} labels={{ bank: "口座", wallet: "財布" }} onChange={setAccount} /></Field>}
         <Field label="計上日"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="金額"><NumInput value={amount} onChange={setAmount} /></Field>
         <Field label="大費目"><Select value={group} options={groups} labels={ACCOUNT_GROUP_LABEL} onChange={setGroup} /></Field>

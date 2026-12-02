@@ -12,9 +12,10 @@ import type { Open } from "./Sheets";
 export type InputKind = "out" | "in" | "balance" | "plan";
 const KINDS: [InputKind, string][] = [["out", "出金"], ["in", "入金"], ["balance", "残高"], ["plan", "計画"]];
 
-/** 払い方：設定のカード（あとから足せる）・PayPay・口座・現金（ATM で引き出した額。設計書 §3.6） */
-const payOptions = (d: AppData) => [...d.settings.cards.map((c) => `card:${c.id}`), "paypay", "bank", "atm"];
-const payLabels = (d: AppData): Record<string, string> => ({ ...Object.fromEntries(d.settings.cards.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", atm: "現金" });
+/** 払い方：設定のカード（あとから足せる）・PayPay・口座・財布（財布で使った分）・ATM（口座から引き出した額。仕様書 §3.1） */
+const payOptions = (d: AppData) => [...d.settings.cards.map((c) => `card:${c.id}`), "paypay", "bank", "wallet", "atm"];
+const payLabels = (d: AppData): Record<string, string> => ({ ...Object.fromEntries(d.settings.cards.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", wallet: "財布", atm: "ATM" });
+const PAY_HINT: Record<string, string> = { wallet: "財布で使った分。予算から減り、口座とカードの請求は変わらない", atm: "口座から減るだけで、予算は変わらない" };
 
 /** 予定か確定か。最初の値は日付から決め、本人が切り替えたらその値を使う */
 function useStatus(date: string, today: string) {
@@ -57,10 +58,10 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
   return (
     <div className="panel quick">
       <div className="grid2">
-        {pay === "atm" ? <Field label="費目"><input value="現金" disabled /></Field> : <Field label="費目"><Select value={cat} options={cats} onChange={setCat} /></Field>}
+        {pay === "atm" ? <Field label="費目"><input value="—" disabled /></Field> : <Field label="費目"><Select value={cat} options={cats} onChange={setCat} /></Field>}
         <Field label="金額"><NumInput value={amount} onChange={setAmount} placeholder="0" /></Field>
       </div>
-      <Field group label="払い方" hint={pay === "atm" ? "ATM で引き出した額を、その日に使ったものにする" : undefined}>
+      <Field group label="払い方" hint={PAY_HINT[pay]}>
         <div className="seg" role="group" aria-label="払い方">
           {payOptions(data).map((k) => <button key={k} type="button" aria-pressed={pay === k} onClick={() => setPay(k)}>{payLabels(data)[k]}</button>)}
         </div>
@@ -235,7 +236,7 @@ function PlanForm({ store, data, today }: { store: Store; data: AppData; today: 
 function Recent({ data, onOpen }: { data: AppData; onOpen: (o: Open) => void }) {
   const rows = [
     ...data.cards.filter((e) => e.source === "manual" && !e.merged_into).map((e) => ({ at: e.at ?? "", el: <CardRow key={e.id} e={e} data={data} onOpen={onOpen} showCat /> })),
-    ...data.accounts.filter((e) => e.source === "manual" && e.account === "bank").map((e) => ({ at: e.at ?? "", el: <AccountRow key={e.id} e={e} onOpen={onOpen} showCat /> })),
+    ...data.accounts.filter((e) => e.source === "manual").map((e) => ({ at: e.at ?? "", el: <AccountRow key={e.id} e={e} onOpen={onOpen} showCat /> })),
   ].filter((r) => r.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   if (!rows.length) return null;
   return (

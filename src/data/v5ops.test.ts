@@ -26,8 +26,8 @@ describe("口座明細を分ける", () => {
 });
 
 describe("ATM で引き出す", () => {
-  it("口座の出金・費目「現金」の1行（財布は持たない）", () => {
-    expect(atmRow("2026-11-05", 10000)).toMatchObject({ account: "bank", direction: "out", status: "confirmed", group: "variable", category: "現金", amount: 10000, date: "2026-11-05", name: "ATMで引き出し" });
+  it("口座の出金・大費目「その他」の1行（口座から減るだけで、予算は変わらない）", () => {
+    expect(atmRow("2026-11-05", 10000)).toMatchObject({ account: "bank", direction: "out", status: "confirmed", group: "other", category: null, amount: 10000, date: "2026-11-05", name: "ATMで引き出し" });
   });
 });
 
@@ -59,8 +59,9 @@ describe("入力の画面で保存する中身", () => {
     expect(spendChange(S, { ...base, pay: "bank", cat: "家賃" })).toMatchObject({ kind: "addAccount", entry: { account: "bank", direction: "out", group: "fixed", category: "家賃" } });
     expect(spendChange(S, { ...base, pay: "paypay" })).toMatchObject({ kind: "addAccount", entry: { name: "PayPayチャージ", category: "外食" } });
   });
-  it("出金：現金は ATM で引き出した額（費目「現金」）", () => {
-    expect(spendChange(S, { ...base, pay: "atm" })).toMatchObject({ kind: "addAccount", entry: { category: "現金", group: "variable", name: "ATMで引き出し", amount: 1200 } });
+  it("出金：ATM は口座から引き出した額（予算に数えない）。財布は財布の出金（その費目で予算に数える）", () => {
+    expect(spendChange(S, { ...base, pay: "atm" })).toMatchObject({ kind: "addAccount", entry: { account: "bank", category: null, group: "other", name: "ATMで引き出し", amount: 1200 } });
+    expect(spendChange(S, { ...base, pay: "wallet" })).toMatchObject({ kind: "addAccount", entry: { account: "wallet", direction: "out", category: "外食", group: "variable", amount: 1200 } });
   });
   it("出金：カードで一部を立て替えたら立替額、全額なら大費目を立替にする", () => {
     expect(spendChange(S, { ...base, pay: "card:smbc", tatekae: 500 })).toMatchObject({ kind: "addCard", entry: { group: "variable", tatekae: 500 } });
