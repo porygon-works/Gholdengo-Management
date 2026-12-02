@@ -17,6 +17,22 @@ const GENERIC = [/^mastercard加盟店/, /^visa加盟店/, /^jcb加盟店/, /加
 
 export const isGenericShop = (s: string) => GENERIC.some((re) => re.test(normalizeShop(s)));
 
+/** 比べるための形：正規化して、空白と記号を取る */
+const shopKey = (s: string) => normalizeShop(s).replace(/[\s\-‐－ー・.,'"’()（）\[\]［］「」●*＊/／]/g, "");
+
+/**
+ * 2つのお店の名前が同じお店か。どちらかが空か「Mastercard加盟店」のように中身が分からなければ unknown。
+ * 片方がもう片方を含むか、頭の4文字（短いほうがそれより短ければその長さ）がそろえば same、それ以外は different
+ */
+export function shopRelation(a: string, b: string): "same" | "different" | "unknown" {
+  if (isGenericShop(a) || isGenericShop(b)) return "unknown";
+  const x = shopKey(a), y = shopKey(b);
+  if (!x || !y) return "unknown";
+  if (x.includes(y) || y.includes(x)) return "same";
+  const n = Math.min(4, x.length, y.length);
+  return x.slice(0, n) === y.slice(0, n) ? "same" : "different";
+}
+
 /** いちばん長く一致したルールの費目 */
 export function categorize(shop: string, rules: Rule[]): string | null {
   const n = normalizeShop(shop);

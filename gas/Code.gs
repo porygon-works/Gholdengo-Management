@@ -11,7 +11,10 @@
  *   setup() を1回実行して、15分ごとのトリガー（メールの取り込み）と1時間ごとのトリガー（Google ドライブへの書き出し）を作る
  *
  * しくみ
- *   - 毎回、直近3日の vpass.ne.jp からのメールをすべて読む（Gmail のラベルはスレッド単位なので使わない）
+ *   - 毎回、直近10日の vpass.ne.jp からのメールをすべて読む（Gmail のラベルはスレッド単位なので使わない）。
+ *     トリガーが何日か止まっても、動き出せば取り戻せるように長めに読む（二重にはならない）
+ *   - 動くたびに、review の表の「gas:heartbeat」の行に、動いた時刻と結果（ok / error）を書く。
+ *     アプリはこれを見て、取り込みが止まっている・失敗しているときに知らせる
  *   - メールID＋何件目か を source_ref にして入れる。DB で重複禁止にしているので、何度読んでも二重にならない
  *   - 重複のまとめ（速報と確定明細、手入力との照合）はアプリが開いたときに行う。ここでは読んで入れるだけ
  *   - v3：利用はクレカ明細（card_entries）に、お支払い金額は口座明細（account_entries）の「クレカ支払い」の行に入れる
@@ -66,7 +69,7 @@ function get_(c, path) {
 
 /** 15分ごとに動く */
 function run() {
-  ingest_('newer_than:3d');
+  ingest_('newer_than:10d');
 }
 
 /** 初めに一度だけ、過去のメールをまとめて読むとき用（SINCE より前は読まない） */
@@ -84,6 +87,21 @@ function config_() {
 
 function ingest_(range) {
   var c = config_();
+  try {
+    var log = ingestBody_(c, range);
+    heartbeat_(c, 'ok', log);
+  } catch (err) {
+    try { heartbeat_(c, 'error', String(err && err.message || err)); } catch (e2) { /* Supabase に書けないときは、GAS の実行ログだけに残る */ }
+    throw err;
+  }
+}
+
+/** 動いた時刻と結果を review の表の1行に上書きする（アプリが「取り込みが止まっている」を出すため） */
+function heartbeat_(c, status, body) {
+  post_(c, 'review', [{ user_id: c.owner, kind: 'gas', title: status, body: String(body).slice(0, 1500), source_ref: 'gas:heartbeat', resolved: true, created_at: new Date().toISOString() }], 'user_id,source_ref', 'merge-duplicates');
+}
+
+function ingestBody_(c, range) {
   var rules = fetchRules_(c);
   var since = c.since ? new Date(c.since.replace(/\//g, '-') + 'T00:00:00+09:00') : null;
   var threads = GmailApp.search(SENDER + ' ' + range, 0, 200);
@@ -101,7 +119,9 @@ function ingest_(range) {
   if (entries.length) post_(c, 'card_entries', entries, 'user_id,source_ref', 'ignore-duplicates');
   if (bills.length) post_(c, 'account_entries', bills, 'user_id,source_ref', 'merge-duplicates');
   if (reviews.length) post_(c, 'review', reviews, 'user_id,source_ref', 'ignore-duplicates');
-  console.log('読んだスレッド ' + threads.length + '・明細 ' + entries.length + '・請求 ' + bills.length + '・読めない ' + reviews.length);
+  var log = '読んだスレッド ' + threads.length + '・明細 ' + entries.length + '・請求 ' + bills.length + '・読めない ' + reviews.length;
+  console.log(log);
+  return log;
 }
 
 /** メールの1件をクレカ明細の行にする。大費目はアプリが費目から決める */
