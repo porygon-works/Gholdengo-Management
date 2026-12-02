@@ -110,6 +110,30 @@ describe("重複の処理（クレカ明細）", () => {
     expect(merges[0].absorb.id).toBe("p");
     expect([merges[0].patch.category, merges[0].patch.group]).toEqual(["定期代", "fixed"]);
   });
+  it("お店の名前が違えば、同じ金額でもまとめない（速報と明細）", () => {
+    const stmt = C({ id: "s", source: "card_statement", shop: "サンプルマート／ｉＤ", amount: 640, date: "2026-11-21" });
+    const flash = C({ id: "f", source: "card_flash", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-21" });
+    const r = findMerges([stmt, flash]);
+    expect([r.merges, r.review]).toEqual([[], []]);
+    // 同じお店なら、全角・半角や「／ｉＤ」の違いがあってもまとめる
+    expect(findMerges([stmt, C({ id: "g", source: "card_flash", shop: "サンプルマート", amount: 640, date: "2026-11-21" })]).merges).toHaveLength(1);
+  });
+  it("速報と明細は日付が2日以上ずれたらまとめない（同じお店で同じ金額の買い物を何度もする）", () => {
+    const stmt = C({ id: "s", source: "card_statement", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-19" });
+    const flash = C({ id: "f", source: "card_flash", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-21" });
+    const r = findMerges([stmt, flash]);
+    expect([r.merges, r.review]).toEqual([[], []]);
+  });
+  it("定期の予定は、知らないお店で費目のない明細を自動でまとめず聞く。予定の名前にお店があればまとめる", () => {
+    const plan = C({ id: "p", status: "plan", source: "recurring", amount: 3500, date: "2026-11-03", category: "サブスク", name: "サンプルAI" });
+    const r = findMerges([plan, C({ id: "x", source: "card_flash", shop: "テストスーパー", amount: 3500, date: "2026-11-01", category: null })]);
+    expect(r.merges).toHaveLength(0);
+    expect(r.review[0].candidates[0].id).toBe("p");
+    const m = findMerges([plan, C({ id: "y", source: "card_flash", shop: "サンプルＡＩ　月額", amount: 3500, date: "2026-11-02", category: null })]);
+    expect(m.merges[0]?.absorb.id).toBe("p");
+    // お店の名前が分からない明細（Mastercard加盟店）は今までどおりまとめる
+    expect(findMerges([plan, C({ source: "card_flash", shop: "Mastercard加盟店", amount: 3500, date: "2026-11-03", category: null })]).merges).toHaveLength(1);
+  });
   it("候補が2件なら要確認。カードが違えばまとめない。「別のもの」はまとめない", () => {
     const r = findMerges([C({ id: "a", amount: 500 }), C({ id: "b", amount: 500, date: "2026-10-11" }), C({ id: "f", source: "card_flash", amount: 500 })]);
     expect(r.review[0].candidates.map((c) => c.id).sort()).toEqual(["a", "b"]);

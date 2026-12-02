@@ -7,11 +7,17 @@
  *     SUPABASE_SERVICE_KEY  Supabase の service_role キー（RLS を通らない強い鍵。ここ以外に置かない）
  *     OWNER_USER_ID         Supabase の Authentication → Users にある自分のユーザーの UID
  *     SINCE                 この日より前のメールは読まない（例 2026/10/20）。移行したデータと重ならないようにする
+ *     SNAPSHOT_FOLDER_ID    （なくてもよい）書き出しを置く Google ドライブのフォルダの ID（フォルダの URL の folders/ のあと）。
+ *                           入れておけば、フォルダの名前や場所を変えても同じフォルダに置く。なければ「Gholdengo」という名前のフォルダを探す
+ *   このスクリプト自体も Google ドライブのファイル。ゴミ箱に入れるとトリガーが止まるので、フォルダを整理するときは気をつける
  *   表は Supabase の ggmg スキーマにある（プロジェクト porygon-works に複数のアプリの DB をまとめているため）
  *   setup() を1回実行して、15分ごとのトリガー（メールの取り込み）と1時間ごとのトリガー（Google ドライブへの書き出し）を作る
  *
  * しくみ
- *   - 毎回、直近3日の vpass.ne.jp からのメールをすべて読む（Gmail のラベルはスレッド単位なので使わない）
+ *   - 毎回、直近10日の vpass.ne.jp からのメールをすべて読む（Gmail のラベルはスレッド単位なので使わない）。
+ *     トリガーが何日か止まっても、動き出せば取り戻せるように長めに読む（二重にはならない）
+ *   - 動くたびに、review の表の「gas:heartbeat」の行に、動いた時刻と結果（ok / error）を書く。
+ *     アプリはこれを見て、取り込みが止まっている・失敗しているときに知らせる
  *   - メールID＋何件目か を source_ref にして入れる。DB で重複禁止にしているので、何度読んでも二重にならない
  *   - 重複のまとめ（速報と確定明細、手入力との照合）はアプリが開いたときに行う。ここでは読んで入れるだけ
  *   - v3：利用はクレカ明細（card_entries）に、お支払い金額は口座明細（account_entries）の「クレカ支払い」の行に入れる
@@ -49,8 +55,13 @@ function exportSnapshot() {
   out.gasExportedAt = new Date().toISOString();
   out.note = 'summary はアプリを最後に開いた時点（appSavedAt）の計算。latestCardEntries は GAS が書き出した時点（gasExportedAt）のクレカ明細（直近45日）';
   out.latestCardEntries = cards.filter(function (e) { return !e.merged_into; });
-  var folders = DriveApp.getFoldersByName(SNAPSHOT_FOLDER);
-  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(SNAPSHOT_FOLDER);
+  var folderId = PropertiesService.getScriptProperties().getProperty('SNAPSHOT_FOLDER_ID');
+  var folder;
+  if (folderId) folder = DriveApp.getFolderById(folderId);
+  else {
+    var folders = DriveApp.getFoldersByName(SNAPSHOT_FOLDER);
+    folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(SNAPSHOT_FOLDER);
+  }
   var files = folder.getFilesByName(SNAPSHOT_FILE);
   var body = JSON.stringify(out, null, 1);
   if (files.hasNext()) files.next().setContent(body);
@@ -66,7 +77,7 @@ function get_(c, path) {
 
 /** 15分ごとに動く */
 function run() {
-  ingest_('newer_than:3d');
+  ingest_('newer_than:10d');
 }
 
 /** 初めに一度だけ、過去のメールをまとめて読むとき用（SINCE より前は読まない） */
@@ -84,6 +95,21 @@ function config_() {
 
 function ingest_(range) {
   var c = config_();
+  try {
+    var log = ingestBody_(c, range);
+    heartbeat_(c, 'ok', log);
+  } catch (err) {
+    try { heartbeat_(c, 'error', String(err && err.message || err)); } catch (e2) { /* Supabase に書けないときは、GAS の実行ログだけに残る */ }
+    throw err;
+  }
+}
+
+/** 動いた時刻と結果を review の表の1行に上書きする（アプリが「取り込みが止まっている」を出すため） */
+function heartbeat_(c, status, body) {
+  post_(c, 'review', [{ user_id: c.owner, kind: 'gas', title: status, body: String(body).slice(0, 1500), source_ref: 'gas:heartbeat', resolved: true, created_at: new Date().toISOString() }], 'user_id,source_ref', 'merge-duplicates');
+}
+
+function ingestBody_(c, range) {
   var rules = fetchRules_(c);
   var since = c.since ? new Date(c.since.replace(/\//g, '-') + 'T00:00:00+09:00') : null;
   var threads = GmailApp.search(SENDER + ' ' + range, 0, 200);
@@ -101,7 +127,9 @@ function ingest_(range) {
   if (entries.length) post_(c, 'card_entries', entries, 'user_id,source_ref', 'ignore-duplicates');
   if (bills.length) post_(c, 'account_entries', bills, 'user_id,source_ref', 'merge-duplicates');
   if (reviews.length) post_(c, 'review', reviews, 'user_id,source_ref', 'ignore-duplicates');
-  console.log('読んだスレッド ' + threads.length + '・明細 ' + entries.length + '・請求 ' + bills.length + '・読めない ' + reviews.length);
+  var log = '読んだスレッド ' + threads.length + '・明細 ' + entries.length + '・請求 ' + bills.length + '・読めない ' + reviews.length;
+  console.log(log);
+  return log;
 }
 
 /** メールの1件をクレカ明細の行にする。大費目はアプリが費目から決める */

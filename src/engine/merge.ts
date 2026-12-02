@@ -1,5 +1,5 @@
 import { daysBetween } from "./dates";
-import { normalizeShop } from "./rules";
+import { isGenericShop, normalizeShop, shopRelation } from "./rules";
 import type { CardEntry } from "./types";
 
 type Entry = CardEntry;
@@ -33,6 +33,13 @@ const notDup = (a: Entry, b: Entry) => a.not_dup?.includes(b.id) || b.not_dup?.i
 
 type Match = "auto" | "near" | null;
 
+const isMail = (e: Entry) => e.source === "card_flash" || e.source === "card_statement";
+
+/** 予定の名前・お店の欄から、お店の名前のヒントを取り出す（「定期代（モバイルSuica）」→ 定期代・モバイルSuica） */
+function hints(plan: Entry): string[] {
+  return [plan.shop, ...String(plan.name || "").split(/[（）()・＋+、,／/]/)].map((h) => normalizeShop(h)).filter((h) => h.length >= 3);
+}
+
 function match(hi: Entry, lo: Entry): Match {
   if (notDup(hi, lo)) return null;
   const d = absDays(hi, lo);
@@ -41,17 +48,24 @@ function match(hi: Entry, lo: Entry): Match {
     const ratio = lo.amount > 0 ? Math.abs(hi.amount - lo.amount) / lo.amount : 1;
     const tol = lo.amount >= 3000 ? 0.2 : 0;
     if (d > 7 || ratio > tol) return null;
-    // 予定に「お店の名前のヒント」があり、明細のお店に入っていれば、費目が違ってもまとめる（定期代のSuicaが「交通」で入るときなど）
-    const hint = normalizeShop(lo.shop);
-    if (hint && normalizeShop(hi.shop).includes(hint)) return "auto";
+    // 予定の名前かお店の欄にあるお店の名前が明細のお店に入っていれば、費目が違ってもまとめる（定期代のSuicaが「交通」で入るときなど）
+    const shop = normalizeShop(hi.shop);
+    if (hints(lo).some((h) => shop.includes(h))) return "auto";
     // それ以外は、費目が同じか、どちらかが未分類のときだけ
     if (hi.category && lo.category && hi.category !== lo.category) return null;
-    // 定期のお金（サブスク・通信など）の予定は自動でまとめる。
     // 一回きりの予定（飲み会・買い物など）は、同じ費目で似た金額の別の買い物と取り違えやすいので、要確認で聞く
-    return lo.source === "recurring" ? "auto" : "near";
+    if (lo.source !== "recurring") return "near";
+    // 定期のお金の予定は、費目がそろっているか、お店の名前が分からない明細（Mastercard加盟店など）なら自動でまとめる。
+    // お店の名前が分かっていて費目が付いていない明細（知らないお店）は、別の買い物のことが多いので聞く
+    if (hi.category && hi.category === lo.category) return "auto";
+    return isGenericShop(hi.shop) ? "auto" : "near";
   }
   if (hi.card !== lo.card) return null;
+  // お店の名前がどちらも分かっていて違えば、金額が同じでも別の買い物（同じ金額のコンビニの買い物はよくある）
+  if (isMail(lo) && shopRelation(hi.shop, lo.shop) === "different") return null;
   if (hi.amount === lo.amount) {
+    // メールの明細どうし（速報と明細）は、どちらもカードの利用日なので1日までしかずれない
+    if (isMail(lo)) return d <= 1 ? "auto" : null;
     if (d <= 3) return "auto";
     if (d <= 7) return "near";
     return null;
