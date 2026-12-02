@@ -1,4 +1,4 @@
-import { ACCOUNT_GROUP_LABEL, groupOfCat, type AccountEntry, type AccountGroup, type CardEntry, type Change, type Settings, type Status } from "../engine";
+import { ACCOUNT_GROUP_LABEL, groupOfCat, type AccountEntry, type AccountGroup, type CardEntry, type Change, type PayMethod, type Settings, type Status } from "../engine";
 
 // v5 の明細の操作で、保存する中身を決める部分（設計書 §3.4・§3.6）。保存は store.ts の actions5
 
@@ -43,11 +43,11 @@ export const defaultStatus = (date: string, today: string): Status => (date > to
 const accountBase = { account: "bank" as const, memo: "", source: "manual" as const, source_ref: null, recurring_id: null, goal_id: null, card: null, pair_id: null, locked: true };
 
 /** 出金の入力：払い方（`card:ID`・`paypay`・`bank`・`atm`）から保存先を決める。現金は ATM で引き出した額（費目「現金」） */
-export function spendChange(s: Settings, x: { pay: string; cat: string; amount: number; date: string; name: string; status: Status; tatekae: number; memo: string }): Change {
+export function spendChange(s: Settings, x: { pay: string; cat: string; amount: number; date: string; name: string; status: Status; tatekae: number; memo: string; method?: PayMethod | null }): Change {
   const group = groupOfCat(s, x.cat);
   if (x.pay.startsWith("card:")) {
     const all = x.tatekae > 0 && x.tatekae >= x.amount;
-    return { kind: "addCard", entry: { card: x.pay.slice(5), status: x.status, date: x.date, amount: x.amount, group: all ? "tatekae" : group, category: all ? null : x.cat, name: x.name, shop: "", memo: x.memo, tatekae: all ? 0 : x.tatekae, source: "manual", source_ref: null, merged_into: null, not_dup: [], locked: x.status !== "plan", recurring_id: null, goal_id: null } };
+    return { kind: "addCard", entry: { card: x.pay.slice(5), status: x.status, date: x.date, amount: x.amount, group: all ? "tatekae" : group, category: all ? null : x.cat, name: x.name, shop: "", memo: x.memo, tatekae: all ? 0 : x.tatekae, source: "manual", source_ref: null, merged_into: null, not_dup: [], locked: x.status !== "plan", recurring_id: null, goal_id: null, pay_method: x.method ?? null } };
   }
   if (x.pay === "atm") return { kind: "addAccount", entry: { ...accountBase, ...atmRow(x.date, x.amount), status: x.status, memo: x.memo } };
   return { kind: "addAccount", entry: { ...accountBase, direction: "out", status: x.status, group, category: x.cat, name: x.name || (x.pay === "paypay" ? "PayPayチャージ" : ""), memo: x.memo, date: x.date, amount: x.amount } };

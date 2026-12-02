@@ -1,5 +1,5 @@
 import { daysBetween } from "./dates";
-import { isGenericShop, normalizeShop, shopRelation } from "./rules";
+import { isGenericShop, normalizeShop, payMethodOf, shopRelation } from "./rules";
 import type { CardEntry } from "./types";
 
 type Entry = CardEntry;
@@ -40,6 +40,12 @@ function hints(plan: Entry): string[] {
   return [plan.shop, ...String(plan.name || "").split(/[（）()・＋+、,／/]/)].map((h) => normalizeShop(h)).filter((h) => h.length >= 3);
 }
 
+/** 手入力で選んだ決済の方法と、メールのお店の名前の後ろ書き（／ｉＤ など）が食い違うか。どちらか分からなければ食い違わない */
+function methodConflict(mail: Entry, manual: Entry): boolean {
+  const m = manual.pay_method, x = payMethodOf(mail.shop);
+  return !!m && !!x && m !== x;
+}
+
 function match(hi: Entry, lo: Entry): Match {
   if (notDup(hi, lo)) return null;
   const d = absDays(hi, lo);
@@ -50,31 +56,31 @@ function match(hi: Entry, lo: Entry): Match {
     if (d > 7 || ratio > tol) return null;
     // 予定の名前かお店の欄にあるお店の名前が明細のお店に入っていれば、費目が違ってもまとめる（定期代のSuicaが「交通」で入るときなど）
     const shop = normalizeShop(hi.shop);
-    if (hints(lo).some((h) => shop.includes(h))) return "auto";
+    const hinted = hints(lo).some((h) => shop.includes(h));
+    if (hinted) return lo.source === "recurring" ? "auto" : "near";
     // それ以外は、費目が同じか、どちらかが未分類のときだけ
     if (hi.category && lo.category && hi.category !== lo.category) return null;
-    // 一回きりの予定（飲み会・買い物など）は、同じ費目で似た金額の別の買い物と取り違えやすいので、要確認で聞く
-    if (lo.source !== "recurring") return "near";
-    // 定期のお金の予定は、費目がそろっているか、お店の名前が分からない明細（Mastercard加盟店など）なら自動でまとめる。
-    // お店の名前が分かっていて費目が付いていない明細（知らないお店）は、別の買い物のことが多いので聞く
+    // 一回きりの予定（飲み会・買い物など）は、同じ費目で似た金額の別の買い物と取り違えやすいので聞く。
+    // ただし日付の決まっていない見込みの日なので、お店の手がかりがなければ、同じ日か1日違いのときだけ聞く
+    if (lo.source !== "recurring") return d <= 1 ? "near" : null;
+    // 定期のお金の予定は、費目がそろっているか、お店の名前が分からない明細（Mastercard加盟店など）なら自動でまとめる
     if (hi.category && hi.category === lo.category) return "auto";
-    return isGenericShop(hi.shop) ? "auto" : "near";
+    if (isGenericShop(hi.shop)) return "auto";
+    // お店の名前が分かっていて費目が付いていない明細（知らないお店）は、別の買い物のことが多い。金額がぴったりのときだけ聞く
+    return hi.amount === lo.amount ? "near" : null;
   }
   if (hi.card !== lo.card) return null;
   // お店の名前がどちらも分かっていて違えば、金額が同じでも別の買い物（同じ金額のコンビニの買い物はよくある）
   if (isMail(lo) && shopRelation(hi.shop, lo.shop) === "different") return null;
-  if (hi.amount === lo.amount) {
-    // メールの明細どうし（速報と明細）は、どちらもカードの利用日なので1日までしかずれない
-    if (isMail(lo)) return d <= 1 ? "auto" : null;
-    if (d <= 3) return "auto";
-    if (d <= 7) return "near";
-    return null;
-  }
+  // メールの明細と手入力・メールどうしは、どちらもその日に使ったものなので、日付は1日までしかずれない。
+  // それより離れていれば別の買い物とし、聞かない
+  if (d > 1) return null;
+  if (lo.source === "manual" && methodConflict(hi, lo)) return null;
+  if (hi.amount === lo.amount) return "auto";
   // 金額が少し違うのは、手で入れた金額がずれているときだけ。メールの明細どうしなら別の買い物
   if (lo.source !== "manual") return null;
   const ratio = lo.amount > 0 ? Math.abs(hi.amount - lo.amount) / lo.amount : 1;
-  if (d <= 3 && ratio <= 0.1) return "near";
-  return null;
+  return ratio <= 0.1 ? "near" : null;
 }
 
 /** 吸収するときに、低いほうから引き継ぐ値 */
@@ -92,6 +98,7 @@ function inherit(keep: Entry, lo: Entry): Partial<Entry> {
   if (!keep.tatekae && lo.tatekae) p.tatekae = lo.tatekae;
   if (lo.status === "plan" && lo.recurring_id && !keep.recurring_id) p.recurring_id = lo.recurring_id;
   if (lo.goal_id && !keep.goal_id) p.goal_id = lo.goal_id;
+  if (lo.pay_method && !keep.pay_method) p.pay_method = lo.pay_method;
   return p;
 }
 
@@ -141,4 +148,15 @@ export function findMerges(entries: Entry[]): { merges: Merge[]; review: ReviewI
 /** クレカで手入力したのに、7日たってもメールから入ってこない明細 */
 export function missingCardEntries(entries: Entry[], today: string): Entry[] {
   return entries.filter((e) => isLive(e) && e.status !== "plan" && e.source === "manual" && daysBetween(e.date, today) > 7);
+}
+
+/** メールから取り込んだ明細（取込履歴に出すもの） */
+export const isImported = (e: Entry) => e.source === "card_flash" || e.source === "card_statement";
+
+/**
+ * 取込履歴で、まだ本人が見ていない明細（仕様書 §4.3.2）。
+ * まとめられていない・本人が直していない（locked でない）、利用日が今日から60日以内のメールの明細
+ */
+export function uncheckedImports(entries: Entry[], today: string): Entry[] {
+  return entries.filter((e) => isImported(e) && isLive(e) && !e.locked && daysBetween(e.date, today) <= 60);
 }

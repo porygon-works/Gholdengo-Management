@@ -67,6 +67,8 @@ export interface CardEntry {
   at?: string;
   /** v5：リボに回した日（借入残高に足すのはこの日。設計書 §3.4） */
   revolved_at?: string | null;
+  /** 手入力のときに選んだ決済の方法（iD・タッチ・差し込み/ネット）。メールの明細とまとめるときに比べる（仕様書 §6.2） */
+  pay_method?: "id" | "nfc" | "plain" | null;
 }
 
 // ---------- マスタ ----------
