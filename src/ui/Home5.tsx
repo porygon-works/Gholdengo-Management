@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { addDays, bankOn, budgetView, isLive, lastDay, lowest, outlook, savingsTotal, slackAt, type Part } from "../engine";
+import { addDays, bankOn, budgetView, isLive, lastDay, lowest, outlook, savingsTotal, slackAt, uncheckedImports, type Part } from "../engine";
 import type { AppData } from "../data/store";
 import { Bar, cardTitle, accountTitle, Chip, md, money, yen } from "./common";
 import type { OpenPart } from "./Parts";
@@ -26,10 +26,11 @@ function Spark({ days }: { days: { slack: number }[] }) {
 
 export function Home5({ data, today, reviews, openPart, onOpen, go }: {
   data: AppData; today: string; reviews: number; openPart: OpenPart; onOpen: (o: Open) => void;
-  go: (to: "ledger" | "review" | "settings" | "plans" | "outlook", cat?: string) => void;
+  go: (to: "ledger" | "imports" | "review" | "settings" | "plans" | "outlook", cat?: string) => void;
 }) {
   const ym = today.slice(0, 7);
   const v = budgetView(data, ym, today);
+  const unchecked = uncheckedImports(data.cards, today).length;
   const slack = useMemo(() => slackAt(data, today, today), [data, today]);
   // 余裕額のうち、使う日のない貯蓄計画にたまっている分（設計書 §2.2）
   const savings = useMemo(() => savingsTotal(data, today), [data, today]);
@@ -46,12 +47,13 @@ export function Home5({ data, today, reviews, openPart, onOpen, go }: {
   const ahead = days.length ? { label: "60日後", amount: days[days.length - 1].slack } : null;
   const recent = useMemo(() => [
     ...data.cards.filter((e) => isLive(e) && e.status === "confirmed" && e.date <= today).map((e) => ({ date: e.date, at: e.at ?? "", key: e.id, title: cardTitle(e), amount: -e.amount, mail: MAIL.has(e.source), open: () => onOpen({ type: "card", entry: e }) })),
-    ...data.accounts.filter((e) => e.account === "bank" && e.status === "confirmed" && e.date <= today && e.group !== "card").map((e) => ({ date: e.date, at: e.at ?? "", key: e.id, title: accountTitle(e), amount: e.direction === "in" ? e.amount : -e.amount, mail: false, open: () => onOpen({ type: "account", entry: e }) })),
+    ...data.accounts.filter((e) => (e.account === "bank" || e.direction === "out") && e.status === "confirmed" && e.date <= today && e.group !== "card").map((e) => ({ date: e.date, at: e.at ?? "", key: e.id, title: accountTitle(e), amount: e.direction === "in" ? e.amount : -e.amount, mail: false, open: () => onOpen({ type: "account", entry: e }) })),
   ].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)).slice(0, 8), [data, today, onOpen]);
 
   return (
     <>
       {reviews > 0 && <button className="alert" onClick={() => go("review")} style={{ marginBottom: 16 }}>要確認 {reviews} 件（重複の候補など）</button>}
+      {unchecked > 0 && <button className="alert" onClick={() => go("imports")} style={{ marginBottom: 16 }}>取込の未確認 {unchecked} 件（メールから入った明細に詳細を足す）</button>}
       {data.missing.some((t) => t.startsWith("v5_")) && <div className="alert bad" style={{ marginBottom: 16 }}>Supabase の SQL Editor で supabase/migrations/0008_v5.sql を実行してください。</div>}
 
       <section className="hero">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { addDays, addMonths, bankOn, billsFor, budgetCats, IN_GROUPS, loanAt, RESERVE, ymOf, type AccountGroup, type Bill, type Change, type Status } from "../engine";
+import { addDays, addMonths, bankOn, billsFor, budgetCats, IN_GROUPS, loanAt, PAY_METHOD_LABEL, PAY_METHODS, RESERVE, ymOf, type AccountGroup, type Bill, type Change, type Status } from "../engine";
 import { actions, actions5, type AppData, type Store } from "../data/store";
 import { defaultStatus, incomeChange, spendChange } from "../data/v5ops";
 import { ACCOUNT_GROUP_LABEL, Field, md, money, NumInput, Select, toast, yen } from "./common";
@@ -12,9 +12,19 @@ import type { Open } from "./Sheets";
 export type InputKind = "out" | "in" | "balance" | "plan";
 const KINDS: [InputKind, string][] = [["out", "出金"], ["in", "入金"], ["balance", "残高"], ["plan", "計画"]];
 
-/** 払い方：設定のカード（あとから足せる）・PayPay・口座・現金（ATM で引き出した額。設計書 §3.6） */
-const payOptions = (d: AppData) => [...d.settings.cards.map((c) => `card:${c.id}`), "paypay", "bank", "atm"];
-const payLabels = (d: AppData): Record<string, string> => ({ ...Object.fromEntries(d.settings.cards.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", atm: "現金" });
+/**
+ * 払い方（仕様書 §4.3.1）：いつものカード（1枚目）は iD・Apple Pay・タッチ・カードに分けて出す（メールの明細とまとめる手がかり）。
+ * 2枚目からはカードの名前。ほかに PayPay・口座・財布（財布で使った分）・ATM（口座から引き出した額）
+ */
+const payOptions = (d: AppData) => {
+  const [main, ...rest] = d.settings.cards;
+  return [...PAY_METHODS.map((m) => `card:${main.id}:${m}`), ...rest.map((c) => `card:${c.id}`), "paypay", "bank", "wallet", "atm"];
+};
+const payLabels = (d: AppData): Record<string, string> => {
+  const [main, ...rest] = d.settings.cards;
+  return { ...Object.fromEntries(PAY_METHODS.map((m) => [`card:${main.id}:${m}`, PAY_METHOD_LABEL[m]])), ...Object.fromEntries(rest.map((c) => [`card:${c.id}`, c.name])), paypay: "PayPay", bank: "口座", wallet: "財布", atm: "ATM" };
+};
+const PAY_HINT: Record<string, string> = { wallet: "財布で使った分。予算から減り、口座とカードの請求は変わらない", atm: "口座から減るだけで、予算は変わらない" };
 
 /** 予定か確定か。最初の値は日付から決め、本人が切り替えたらその値を使う */
 function useStatus(date: string, today: string) {
@@ -35,7 +45,9 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
   const cats = budgetCats(s).filter((c) => c !== RESERVE && c !== "現金");
   const [cat, setCat] = useState(cats[0]);
   const [amount, setAmount] = useState<number | "">("");
-  const [pay, setPay] = useState(payOptions(data)[0]);
+  // 前に選んだ払い方を覚えておく
+  const [pay, setPayRaw] = useState(() => { try { const v = localStorage.getItem("gholdengo.pay"); return v && payOptions(data).includes(v) ? v : payOptions(data)[0]; } catch { return payOptions(data)[0]; } });
+  const setPay = (v: string) => { setPayRaw(v); try { localStorage.setItem("gholdengo.pay", v); } catch { /* なし */ } };
   const [date, setDate] = useState(today);
   const [name, setName] = useState("");
   const [status, setStatus, resetStatus] = useStatus(date, today);
@@ -54,14 +66,15 @@ function OutForm({ store, data, today }: { store: Store; data: AppData; today: s
   return (
     <div className="panel quick">
       <div className="grid2">
-        {pay === "atm" ? <Field label="費目"><input value="現金" disabled /></Field> : <Field label="費目"><Select value={cat} options={cats} onChange={setCat} /></Field>}
+        {pay === "atm" ? <Field label="費目"><input value="—" disabled /></Field> : <Field label="費目"><Select value={cat} options={cats} onChange={setCat} /></Field>}
         <Field label="金額"><NumInput value={amount} onChange={setAmount} placeholder="0" /></Field>
       </div>
-      <Field group label="払い方" hint={pay === "atm" ? "ATM で引き出した額を、その日に使ったものにする" : undefined}>
+      <Field group label="払い方" hint={PAY_HINT[pay]}>
         <div className="seg" role="group" aria-label="払い方">
           {payOptions(data).map((k) => <button key={k} type="button" aria-pressed={pay === k} onClick={() => setPay(k)}>{payLabels(data)[k]}</button>)}
         </div>
       </Field>
+
       <div className="grid2">
         <Field label="日付"><input type="date" value={date} onChange={(e) => setDate(e.target.value || today)} /></Field>
         <Field label="名称"><input value={name} onChange={(e) => setName(e.target.value)} placeholder={pay === "paypay" ? "PayPayチャージ" : "お店・商品など"} /></Field>
@@ -225,7 +238,7 @@ function PlanForm({ store, data, today }: { store: Store; data: AppData; today: 
 function Recent({ data, onOpen }: { data: AppData; onOpen: (o: Open) => void }) {
   const rows = [
     ...data.cards.filter((e) => e.source === "manual" && !e.merged_into).map((e) => ({ at: e.at ?? "", el: <CardRow key={e.id} e={e} data={data} onOpen={onOpen} showCat /> })),
-    ...data.accounts.filter((e) => e.source === "manual" && e.account === "bank").map((e) => ({ at: e.at ?? "", el: <AccountRow key={e.id} e={e} onOpen={onOpen} showCat /> })),
+    ...data.accounts.filter((e) => e.source === "manual").map((e) => ({ at: e.at ?? "", el: <AccountRow key={e.id} e={e} onOpen={onOpen} showCat /> })),
   ].filter((r) => r.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   if (!rows.length) return null;
   return (

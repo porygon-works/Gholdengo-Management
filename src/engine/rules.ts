@@ -12,6 +12,24 @@ export function normalizeShop(s: string): string {
     .toLowerCase();
 }
 
+/**
+ * カードの払い方（iD・Apple Pay・タッチ・カード）。メールのお店の名前の後ろ書きで分かる（「／ｉＤ」→ iD、「／ＮＦＣ」→ タッチ、なし → カード）。
+ * Apple Pay は iD にもタッチにもネットにもなるので、メールとは比べない
+ */
+export type PayMethod = "id" | "apple" | "nfc" | "card";
+export const PAY_METHODS: PayMethod[] = ["id", "apple", "nfc", "card"];
+export const PAY_METHOD_LABEL: Record<PayMethod, string> = { id: "iD", apple: "Apple Pay", nfc: "タッチ", card: "カード" };
+
+/** メールのお店の名前から払い方を出す（iD・タッチ・カード）。お店の名前が分からない（空・Mastercard加盟店）か QUICPay などなら null（比べない） */
+export function payMethodOf(shop: string): PayMethod | null {
+  const s = (shop || "").normalize("NFKC").trim();
+  if (isGenericShop(s)) return null;
+  if (/[/／]iD$/i.test(s)) return "id";
+  if (/[/／]NFC$/i.test(s)) return "nfc";
+  if (/[/／](QUICPay|Apple Pay|Google Pay)$/i.test(s)) return null;
+  return "card";
+}
+
 /** 中身が分からないお店の名前。ルールを覚えない */
 const GENERIC = [/^mastercard加盟店/, /^visa加盟店/, /^jcb加盟店/, /加盟店$/, /^$/];
 

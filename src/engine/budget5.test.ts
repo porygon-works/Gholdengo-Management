@@ -34,6 +34,14 @@ describe("月の予算", () => {
 });
 
 describe("予算残額と費目別残額", () => {
+  it("財布の出金はその費目で予算から減る。ATM で引き出した額（大費目その他）は予算を変えない", () => {
+    const d = D({ ...base(), accounts: [...base().accounts,
+      acc({ account: "bank", direction: "out", group: "other", category: null, name: "ATMで引き出し", date: "2026-11-03", amount: 10000 }),
+      acc({ account: "wallet", direction: "out", group: "variable", category: "食料品", date: "2026-11-04", amount: 1200 }),
+    ] });
+    const food = budgetView(d, "2026-11", "2026-11-20").cats.find((c) => c.cat === "食料品")!;
+    expect([food.used, food.left]).toEqual([1200, 28800]);
+  });
   it("費目の使いすぎは予備で埋めず、その費目をマイナスにする", () => {
     const d = D({ ...base(), cards: [card({ date: "2026-11-05", amount: 35000, category: "食料品" })] });
     const v = budgetView(d, "2026-11", "2026-11-20");

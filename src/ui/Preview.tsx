@@ -9,7 +9,7 @@ import { md, money, toast } from "./common";
 export async function saveChange(data: AppData, c: Change) {
   switch (c.kind) {
     case "addAccount": { const { account, direction, status, group, category, name, date, amount, memo } = c.entry; return actions.addAccount({ account, direction, status, group, category, name, date, amount, memo }); }
-    case "addCard": { const { card, status, group, category, date, amount, name, shop, memo, tatekae } = c.entry; return actions.addCard({ card, status, group, category, date, amount, name, shop, memo, tatekae }); }
+    case "addCard": { const { card, status, group, category, date, amount, name, shop, memo, tatekae, pay_method } = c.entry; return actions.addCard({ card, status, group, category, date, amount, name, shop, memo, tatekae, ...(pay_method ? { pay_method } : {}) }); }
     case "decideBudget": return actions5.decideBudget(data, c.month, c.amount);
     case "addMove": return actions5.addMove(c.move);
   }

@@ -11,7 +11,7 @@ import { PartSheet } from "./Parts";
 import type { Part, PartRow } from "../engine";
 import { AccountSheet, CardSheet, type Open } from "./Sheets";
 import { Input5, type InputKind } from "./Input5";
-import { Ledger5 } from "./Ledger5";
+import { Ledger5, type LedgerKind } from "./Ledger5";
 import { Login } from "./Login";
 import { VERSION_LABEL } from "./version";
 import { reviewCount, ReviewView } from "./Review";
@@ -56,6 +56,7 @@ function Main() {
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [focusCat, setFocusCat] = useState<string | null>(null);
+  const [focusKind, setFocusKind] = useState<LedgerKind | null>(null);
   const [part, setPart] = useState<Part | null>(null);
   // 入力の画面で何を入れるか（開いたときは出金。設計書 §4.4）
   const [inputKind, setInputKind] = useState<InputKind>("out");
@@ -100,10 +101,11 @@ function Main() {
         {!data ? <div className="empty">読み込み中…</div> : (
           <main>
             {screen === "home" && <Home5 data={data} today={today} reviews={reviews} openPart={setPart} onOpen={openEntry} go={(to, cat) => {
-              if (to === "ledger") { setFocusCat(cat ?? null); setMonth(ymOf(today)); go("ledger"); }
+              if (to === "ledger") { setFocusCat(cat ?? null); setFocusKind(cat ? "out" : null); setMonth(ymOf(today)); go("ledger"); }
+              else if (to === "imports") { setFocusCat(null); setFocusKind("imp"); setMonth(ymOf(today)); go("ledger"); }
               else go(to === "outlook" ? "flow" : to);
             }} />}
-            {screen === "ledger" && <Ledger5 data={data} month={month} today={today} focusCat={focusCat} onOpen={openEntry} onAdd={(k) => openInput(k)} />}
+            {screen === "ledger" && <Ledger5 data={data} month={month} today={today} focusCat={focusCat} focusKind={focusKind} onOpen={openEntry} onAdd={(k) => openInput(k)} />}
             {screen === "input" && <Input5 store={store} data={data} today={today} kind={inputKind} setKind={setInputKind} inGroup={inGroup} onOpen={openEntry} />}
             {screen === "flow" && <Outlook5 data={data} today={today} onOpen={openEntry} />}
             {screen === "plans" && <Plans5 store={store} data={data} today={today} openPart={setPart} />}
@@ -115,7 +117,7 @@ function Main() {
 
       <nav className="tabs" role="tablist">
         {(["home", "ledger", "input", "flow", "plans"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={screen === t} onClick={() => { if (t === "ledger") setFocusCat(null); if (t === "input") setInputKind("out"); go(t); }}>
+          <button key={t} role="tab" aria-selected={screen === t} onClick={() => { if (t === "ledger") { setFocusCat(null); setFocusKind(null); } if (t === "input") setInputKind("out"); go(t); }}>
             <svg viewBox="0 0 24 24">{ICONS[t]}</svg>{TAB_LABEL[t]}
           </button>
         ))}

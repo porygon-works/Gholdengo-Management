@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  addDays, budgetCats, billsFor, CARD_GROUPS, groupOfCat, IN_GROUPS, OUT_GROUPS, RESERVE, todayJST, ymOf,
+  addDays, budgetCats, billsFor, CARD_GROUPS, groupOfCat, IN_GROUPS, OUT_GROUPS, PAY_METHOD_LABEL, PAY_METHODS, payMethodOf, RESERVE, todayJST, ymOf, type PayMethod,
   type Account, type AccountEntry, type AccountGroup, type CardEntry, type CardGroup, type Direction, type Status,
 } from "../engine";
 import { actions, actions5, type AppData, type Store } from "../data/store";
@@ -32,6 +32,7 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
   const [shop, setShop] = useState(base.shop);
   const [memo, setMemo] = useState(base.memo);
   const [tatekae, setTatekae] = useState<number | "">(base.tatekae || "");
+  const [method, setMethod] = useState<PayMethod | null>(base.pay_method ?? null);
   // 立替を増やしたら、返してもらう分を口座明細の「入金・立替の返金」の予定として作れる
   const added = group === "tatekae" ? (Number(amount) || 0) - (entry?.group === "tatekae" ? entry.amount : 0) : (Number(tatekae) || 0) - (base.tatekae || 0);
   const [refund, setRefund] = useState(true);
@@ -40,12 +41,14 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
   const keeper = entry?.merged_into ? data.cards.find((e) => e.id === entry.merged_into) : undefined;
   const absorbed = entry ? data.cards.filter((e) => e.merged_into === entry.id) : [];
   const fromMail = entry && (entry.source === "card_flash" || entry.source === "card_statement");
+  const mailMethod = fromMail ? payMethodOf(entry.shop) : null;
+  const unchecked = !!fromMail && !entry.locked;
 
   const pickCat = (c: string) => { setCat(c); if (group === "variable" || group === "fixed") setGroup(groupOfCat(s, c === UNC ? null : c)); };
   const save = async () => {
     if (!amount || !date) { toast("日付と金額を入れてください"); return; }
     const category = (group === "variable" || group === "fixed" || group === "purchase") && cat !== UNC ? cat : null;
-    const v = { card, status, date, amount, group, category, name, shop, memo, tatekae: group === "variable" || group === "fixed" ? Number(tatekae) || 0 : 0 };
+    const v = { card, status, date, amount, group, category, name, shop, memo, tatekae: group === "variable" || group === "fixed" ? Number(tatekae) || 0 : 0, ...(!fromMail && method !== (base.pay_method ?? null) ? { pay_method: method } : {}) };
     const ok = await store.run(async () => {
       await (entry ? actions.updateCard(data, entry.id, v) : actions.addCard(v));
       if (added > 0 && refund) await actions.addAccount({ account: refundTo, direction: "in", status: "plan", group: "refund", category: null, name: `立替の返金（${name || shop || "クレカ"}）`, date: refundDate, amount: added });
@@ -56,6 +59,7 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
     if (!entry || !confirm("このクレカ明細を消しますか？")) return;
     if (await store.run(() => actions.deleteCard(data, entry.id))) { toast("消しました"); onClose(); }
   };
+  const check = async () => { if (entry && await store.run(() => actions.checkCard(entry.id))) { toast("確認済みにしました"); onClose(); } };
   const unmerge = async (id: string) => { if (await store.run(() => actions.unmerge(data, id))) { toast("まとめを取り消しました"); onClose(); } };
 
   return (
@@ -79,6 +83,13 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
         <Field label="名称（商品名など）"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="店" hint={fromMail ? "費目を直すと、この店のルールとして覚えます" : undefined}><input value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
       </div>
+      {fromMail ? (mailMethod && <div className="note">払い方：{PAY_METHOD_LABEL[mailMethod]}（メールのお店の名前から）</div>) : (
+        <Field group label="払い方" hint="メールから入る明細とまとめるときの手がかりにします">
+          <div className="seg" role="group" aria-label="払い方">
+            {PAY_METHODS.map((m) => <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(method === m ? null : m)}>{PAY_METHOD_LABEL[m]}</button>)}
+          </div>
+        </Field>
+      )}
       {(group === "variable" || group === "fixed") && <Field label="立替額（一部だけ立て替えたとき）" hint="自分の分だけを予算に数えます"><NumInput value={tatekae} onChange={setTatekae} /></Field>}
       {added > 0 && (
         <div className="panel">
@@ -94,7 +105,8 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
       <Field label="メモ"><textarea rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
       {!entry && amount && date ? <PlanPreview store={store} data={data} today={todayJST()} change={{ kind: "addCard", entry: { ...base, card, status, date, amount, group, category: cat === UNC ? null : cat, name, shop, memo, tatekae: Number(tatekae) || 0, source: "manual", locked: true } }} /> : null}
       <div className="btns">
-        <button className="btn" onClick={save}>保存</button>
+        <button className="btn" onClick={save}>{unchecked ? "保存して確認済み" : "保存"}</button>
+        {unchecked && <button className="btn ghost" onClick={check}>このまま確認済み</button>}
         <button className="btn ghost" onClick={onClose}>取消</button>
         {entry && <button className="btn danger" onClick={remove}>削除</button>}
         {keeper && <button className="btn ghost" onClick={() => unmerge(entry!.id)}>統合解除</button>}
@@ -164,7 +176,7 @@ function AccountForm({ store, data, entry, preset, onClose, switcher }: { store:
         {(["confirmed", "plan"] as Status[]).map((x) => <button key={x} type="button" aria-pressed={status === x} onClick={() => setStatus(x)}>{x === "plan" ? "予定" : "確定"}</button>)}
       </div>
       <div className="grid2">
-        {account === "wallet" && <Field label="口座" hint="財布は管理しません（記録として残すだけ）"><Select value={account} options={["bank", "wallet"] as Account[]} labels={{ bank: "口座", wallet: "財布" }} onChange={setAccount} /></Field>}
+        {account === "wallet" && <Field label="口座" hint="財布の残高は持たない。財布の出金は予算に数え、口座は変わらない"><Select value={account} options={["bank", "wallet"] as Account[]} labels={{ bank: "口座", wallet: "財布" }} onChange={setAccount} /></Field>}
         <Field label="計上日"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="金額"><NumInput value={amount} onChange={setAmount} /></Field>
         <Field label="大費目"><Select value={group} options={groups} labels={ACCOUNT_GROUP_LABEL} onChange={setGroup} /></Field>

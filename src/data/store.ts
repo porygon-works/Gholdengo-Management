@@ -46,6 +46,7 @@ export function toData(raw: Raw): AppData {
     source: (r.source as CardEntry["source"]) || "manual", source_ref: opt(r.source_ref), merged_into: opt(r.merged_into),
     not_dup: Array.isArray(r.not_dup) ? (r.not_dup as string[]) : [], locked: !!r.locked, recurring_id: opt(r.recurring_id), goal_id: opt(r.goal_id), at: str(r.created_at) || undefined,
     revolved_at: r.revolved_at ? day(r.revolved_at) : null,
+    pay_method: r.pay_method === "id" || r.pay_method === "apple" || r.pay_method === "nfc" || r.pay_method === "card" ? r.pay_method : null,
   }));
   const balances: Balance[] = raw.balances.map((r) => ({ id: str(r.id), date: day(r.date), bank: num(r.bank), cash: num(r.cash), paypay: num(r.paypay), memo: str(r.memo), at: str(r.created_at) }));
   const recurring: Recurring[] = raw.recurring.map((r) => recurringFromRow(r, settings));
@@ -323,7 +324,7 @@ export type Store = ReturnType<typeof useStore>;
 // ---------- 画面からの操作 ----------
 
 export type NewAccount = Pick<AccountEntry, "account" | "direction" | "status" | "group" | "category" | "name" | "date" | "amount"> & Partial<Pick<AccountEntry, "memo">>;
-export type NewCard = Pick<CardEntry, "card" | "status" | "group" | "category" | "date" | "amount"> & Partial<Pick<CardEntry, "name" | "shop" | "memo" | "tatekae">>;
+export type NewCard = Pick<CardEntry, "card" | "status" | "group" | "category" | "date" | "amount"> & Partial<Pick<CardEntry, "name" | "shop" | "memo" | "tatekae" | "pay_method">>;
 
 /**
  * 明細を消す。メールや定期・目標から作った行（source_ref がある）は、行を残して deleted にする。
@@ -364,6 +365,8 @@ export const actions = {
     }
   },
   /** クレカ明細を消す。この明細にまとめた明細（速報・手入力・予定）も一緒に消す（残すと、まとめが外れてまた出てくる） */
+  /** 取込履歴で「確認済み」にする（本人が見て、費目などをこれでよいと決めた。locked を付ける） */
+  checkCard: (id: string) => backend.update("card_entries", id, { locked: true }),
   async deleteCard(d: AppData, id: string) {
     const e = d.cards.find((x) => x.id === id);
     for (const a of d.cards.filter((x) => x.merged_into === id)) await removeRow("card_entries", a);
