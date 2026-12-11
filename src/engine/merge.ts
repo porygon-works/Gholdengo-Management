@@ -33,6 +33,10 @@ const notDup = (a: Entry, b: Entry) => a.not_dup?.includes(b.id) || b.not_dup?.i
 
 type Match = "auto" | "near" | null;
 
+/** お店の名前が分からない明細を、定期の予定に自動でまとめる金額の差と日付の差（仕様書 §6.2） */
+const GENERIC_TOL = 0.03;
+const GENERIC_DAYS = 5;
+
 const isMail = (e: Entry) => e.source === "card_flash" || e.source === "card_statement";
 
 /** 予定の名前・お店の欄から、お店の名前のヒントを取り出す（「定期代（モバイルSuica）」→ 定期代・モバイルSuica） */
@@ -63,9 +67,12 @@ function match(hi: Entry, lo: Entry): Match {
     // 一回きりの予定（飲み会・買い物など）は、同じ費目で似た金額の別の買い物と取り違えやすいので聞く。
     // ただし日付の決まっていない見込みの日なので、お店の手がかりがなければ、同じ日か1日違いのときだけ聞く
     if (lo.source !== "recurring") return d <= 1 ? "near" : null;
-    // 定期のお金の予定は、費目がそろっているか、お店の名前が分からない明細（Mastercard加盟店など）なら自動でまとめる
+    // 定期のお金の予定は、費目がそろっていれば自動でまとめる
     if (hi.category && hi.category === lo.category) return "auto";
-    if (isGenericShop(hi.shop)) return "auto";
+    // お店の名前が分からない明細（Mastercard加盟店など）は、何の支払いか手がかりがない。
+    // 金額がほぼ同じ（±3%）で日付が5日以内のときだけ自動でまとめ、それ以外は聞く
+    // （水道代が Claude Pro の予定に、外食が定期代の予定にまとまったことがあった）
+    if (isGenericShop(hi.shop)) return ratio <= GENERIC_TOL && d <= GENERIC_DAYS ? "auto" : "near";
     // お店の名前が分かっていて費目が付いていない明細（知らないお店）は、別の買い物のことが多い。金額がぴったりのときだけ聞く
     return hi.amount === lo.amount ? "near" : null;
   }
