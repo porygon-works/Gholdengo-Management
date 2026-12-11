@@ -184,6 +184,22 @@ describe("重複の処理（クレカ明細）", () => {
     // お店の名前が分からない明細（Mastercard加盟店）は今までどおりまとめる
     expect(findMerges([plan, C({ source: "card_flash", shop: "Mastercard加盟店", amount: 3500, date: "2026-11-03", category: null })]).merges).toHaveLength(1);
   });
+  it("お店の名前が分からない明細は、金額±3%・日付5日以内のときだけ定期の予定に自動でまとめ、それ以外は聞く", () => {
+    const plan = C({ id: "p", status: "plan", source: "recurring", amount: 3000, date: "2026-11-10", category: "サブスク", name: "〔氏名#7〕" });
+    const mc = (amount: number, date: string) => C({ id: "m", source: "card_flash", shop: "Mastercard加盟店", amount, date, category: null });
+    // 3% 以内・5日以内 → 自動
+    expect(findMerges([plan, mc(3090, "2026-11-06")]).merges[0]?.absorb.id).toBe("p");
+    // 金額の差が 3% をこえる → 聞く
+    const far = findMerges([plan, mc(3450, "2026-11-12")]);
+    expect(far.merges).toHaveLength(0);
+    expect(far.review[0].candidates[0].id).toBe("p");
+    // 日付の差が 6日 → 聞く
+    const late = findMerges([plan, mc(3000, "2026-11-16")]);
+    expect(late.merges).toHaveLength(0);
+    expect(late.review[0].candidates[0].id).toBe("p");
+    // 20% をこえれば聞きもしない
+    expect(findMerges([plan, mc(3700, "2026-11-10")]).review).toHaveLength(0);
+  });
   it("候補が2件なら要確認。カードが違えばまとめない。「別のもの」はまとめない", () => {
     const r = findMerges([C({ id: "a", amount: 500 }), C({ id: "b", amount: 500, date: "2026-10-11" }), C({ id: "f", source: "card_flash", amount: 500 })]);
     expect(r.review[0].candidates.map((c) => c.id).sort()).toEqual(["a", "b"]);
