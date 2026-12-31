@@ -38,11 +38,8 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
   const [refund, setRefund] = useState(true);
   const [refundDate, setRefundDate] = useState(addDays(todayJST(), 7));
   const [refundTo, setRefundTo] = useState<Account>("bank");
-  const keeper = entry?.merged_into ? data.cards.find((e) => e.id === entry.merged_into) : undefined;
-  const absorbed = entry ? data.cards.filter((e) => e.merged_into === entry.id) : [];
   const fromMail = entry && (entry.source === "card_flash" || entry.source === "card_statement");
   const mailMethod = fromMail ? payMethodOf(entry.shop) : null;
-  const unchecked = !!fromMail && !entry.locked;
 
   const pickCat = (c: string) => { setCat(c); if (group === "variable" || group === "fixed") setGroup(groupOfCat(s, c === UNC ? null : c)); };
   const save = async () => {
@@ -59,13 +56,11 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
     if (!entry || !confirm("このクレカ明細を消しますか？")) return;
     if (await store.run(() => actions.deleteCard(data, entry.id))) { toast("消しました"); onClose(); }
   };
-  const check = async () => { if (entry && await store.run(() => actions.checkCard(entry.id))) { toast("確認済みにしました"); onClose(); } };
-  const unmerge = async (id: string) => { if (await store.run(() => actions.unmerge(data, id))) { toast("まとめを取り消しました"); onClose(); } };
 
   return (
     <Sheet title={entry ? `${md(entry.date)} ${cardTitle(entry)}` : status === "plan" ? "クレカ予定入力" : "クレカ明細入力"} onClose={onClose}>
       {switcher}
-      {entry && <div className="note"><StatusChip status={entry.status} /> {CARD_SOURCE_LABEL[entry.source]}から{keeper && <><br />「{md(keeper.date)} {cardTitle(keeper)}」にまとめられています。計算には入っていません。</>}</div>}
+      {entry && <div className="note"><StatusChip status={entry.status} /> {CARD_SOURCE_LABEL[entry.source]}から</div>}
       <div className="seg" role="group" aria-label="確定区分">
         {(["confirmed", "plan"] as Status[]).map((x) => <button key={x} type="button" aria-pressed={status === x} onClick={() => setStatus(x)}>{x === "plan" ? "予定" : "確定"}</button>)}
       </div>
@@ -105,25 +100,11 @@ export function CardSheet({ store, data, entry, preset, onClose, switcher }: { s
       <Field label="メモ"><textarea rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
       {!entry && amount && date ? <PlanPreview store={store} data={data} today={todayJST()} change={{ kind: "addCard", entry: { ...base, card, status, date, amount, group, category: cat === UNC ? null : cat, name, shop, memo, tatekae: Number(tatekae) || 0, source: "manual", locked: true } }} /> : null}
       <div className="btns">
-        <button className="btn" onClick={save}>{unchecked ? "保存して確認済み" : "保存"}</button>
-        {unchecked && <button className="btn ghost" onClick={check}>このまま確認済み</button>}
+        <button className="btn" onClick={save}>保存</button>
         <button className="btn ghost" onClick={onClose}>取消</button>
         {entry && <button className="btn danger" onClick={remove}>削除</button>}
-        {keeper && <button className="btn ghost" onClick={() => unmerge(entry!.id)}>統合解除</button>}
       </div>
-      {entry && !keeper && <CardV5 store={store} data={data} entry={entry} onClose={onClose} />}
-      {absorbed.length > 0 && (
-        <div className="panel">
-          <div className="note">この明細にまとめたもの（計算には入れていません）</div>
-          <div className="list">{absorbed.map((a) => (
-            <div key={a.id} className="row merged" style={{ cursor: "default" }}>
-              <span className="d num">{md(a.date)}</span>
-              <span className="t"><div>{cardTitle(a)}</div><div>{CARD_SOURCE_LABEL[a.source]}</div></span>
-              <span className="a num">{yen(a.amount)}<button className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => unmerge(a.id)}>解除</button></span>
-            </div>
-          ))}</div>
-        </div>
-      )}
+      {entry && <CardV5 store={store} data={data} entry={entry} onClose={onClose} />}
     </Sheet>
   );
 }

@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
-import { budgetView, isLive, uncheckedImports, ymOf, type AccountEntry, type CardEntry } from "../engine";
+import { budgetView, isLive, ymOf, type AccountEntry, type CardEntry } from "../engine";
 import type { AppData } from "../data/store";
 import { ACCOUNT_GROUP_LABEL, CARD_GROUP_LABEL, Chip, Empty, md, money, ownCost, wday, yen } from "./common";
 import { AccountRow, CardRow } from "./Rows";
 import type { Open } from "./Sheets";
-import { ImportsView } from "./Imports";
 
 // v5 の明細（設計書 §4.1 の2・§4.2）：入力と同じ「出金｜入金」で切り替える。
 // 出金はカード・口座・財布をまとめて並べ、払い方で絞れる。クレカの請求（引き落とし）の行は出さない（見通しで見る）
 
-export type LedgerKind = "out" | "in" | "imp";
+export type LedgerKind = "out" | "in";
 type Kind = LedgerKind;
 type View = "cat" | "time";
 type Row = { e: CardEntry; card: true } | { e: AccountEntry; card: false };
@@ -35,7 +34,6 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
   useEffect(() => { setOpen(focusCat); if (focusCat) { setView("cat"); setKind("out"); setPay("all"); } }, [focusCat]);
 
   const v = budgetView(data, month, today);
-  const unchecked = uncheckedImports(data.cards, today).length;
   const s = data.settings;
   // 過ぎた手入力の予定はデフォルトで出さない（実績が別に登録されるため）。「予定込み」で見られる
   const pastPlan = (e: { status: string; source: string; date: string }) => !showPlans && e.status === "plan" && e.source === "manual" && e.date < today;
@@ -61,9 +59,8 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
           <div className="seg" role="tablist" aria-label="出金か入金か">
             <button role="tab" aria-pressed={kind === "out"} onClick={() => setKind("out")}>出金</button>
             <button role="tab" aria-pressed={kind === "in"} onClick={() => setKind("in")}>入金</button>
-            <button role="tab" aria-pressed={kind === "imp"} onClick={() => setKind("imp")}>取込{unchecked ? ` ${unchecked}` : ""}</button>
           </div>
-          {kind !== "imp" && <button className="btn sm" onClick={() => onAdd(kind)}>新規入力</button>}
+          <button className="btn sm" onClick={() => onAdd(kind)}>新規入力</button>
         </div>
         {kind === "out" && (
           <>
@@ -78,7 +75,7 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
           </>
         )}
       </section>
-      {kind === "imp" ? <ImportsView data={data} month={month} today={today} onOpen={onOpen} /> : !rows.length ? <Empty>この月の{kind === "out" ? "出金" : "入金"}はまだありません</Empty> : groups.map((g) => {
+      {!rows.length ? <Empty>この月の{kind === "out" ? "出金" : "入金"}はまだありません</Empty> : groups.map((g) => {
         const items = rows.filter((r) => keyOf(r) === g);
         const cat = byCat && pay === "all" ? v.cats.find((c) => c.cat === g) : undefined;
         const isOpen = !byCat || open === g;

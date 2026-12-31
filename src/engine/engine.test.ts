@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_GROUP_LABEL, accountNow, applyLabels, CARD_GROUP_LABEL, PAY_GROUP_LABEL, accountsWithBills, billsFor, budgetsFor, cardPayDate, categorize, DEFAULT_SETTINGS, findMerges,
-  holidays, isBusinessDay, missingRecurring, normalizeShop, payMethodOf, uncheckedImports,
-  recurringDate, recurringDue, ruleFor, shiftBusiness, syncBills, emptyV5,
+  ACCOUNT_GROUP_LABEL, accountNow, applyLabels, CARD_GROUP_LABEL, PAY_GROUP_LABEL, accountsWithBills, billsFor, budgetsFor, cardPayDate, categorize, DEFAULT_SETTINGS,   holidays, isBusinessDay, missingRecurring, normalizeShop,   recurringDate, recurringDue, ruleFor, shiftBusiness, syncBills, emptyV5,
   type AccountEntry, type CardEntry, type Data, type Recurring,
 } from "./index";
 
@@ -72,123 +70,6 @@ describe("定期マスタ：何か月ごと・消した予定", () => {
   it("消した予定（removedRefs）は、また作らない", () => {
     const r = rec({});
     expect(missingRecurring({ recurring: [r], accounts: [], cards: [], settings: S, removedRefs: ["rec:r9:2026-11"] }, ["2026-11", "2026-12"]).cards.map((e) => e.date)).toEqual(["2026-12-10"]);
-  });
-});
-
-describe("重複の処理（クレカ明細）", () => {
-  it("速報と明細：同じカード・同じ金額・3日以内なら明細が速報を吸収する", () => {
-    const flash = C({ id: "f", source: "card_flash", shop: "Mastercard加盟店", amount: 2990, date: "2026-10-15", category: null });
-    const stmt = C({ id: "s", source: "card_statement", shop: "サンプル動画", amount: 2990, date: "2026-10-14", category: null });
-    const { merges, review } = findMerges([flash, stmt]);
-    expect(review).toHaveLength(0);
-    expect(merges.map((m) => `${m.keep.id}<${m.absorb.id}`)).toEqual(["s<f"]);
-  });
-  it("手入力→速報→明細の順に吸収し、本人の費目と名称が残る", () => {
-    const manual = C({ id: "m", amount: 5000, date: "2026-10-17", category: "外食", name: "飲み会" });
-    const flash = C({ id: "f", source: "card_flash", amount: 5000, date: "2026-10-17", category: null });
-    const stmt = C({ id: "s", source: "card_statement", amount: 5000, date: "2026-10-17", category: "食料品" });
-    const { merges } = findMerges([manual, flash, stmt]);
-    expect(merges.map((m) => `${m.keep.id}<${m.absorb.id}`)).toEqual(["f<m", "s<f"]);
-    expect(merges[1].patch.category).toBe("外食");
-    expect(merges[1].patch.name).toBe("飲み会");
-  });
-  it("定期の予定は ±20%・7日以内なら吸収。3,000円未満はぴったりのときだけ", () => {
-    expect(findMerges([C({ id: "p", status: "plan", source: "recurring", amount: 5000, date: "2026-10-24", category: "通信" }), C({ source: "card_statement", amount: 5800, date: "2026-10-25", category: "通信" })]).merges[0]?.absorb.id).toBe("p");
-    expect(findMerges([C({ status: "plan", source: "recurring", amount: 550, category: "サブスク" }), C({ source: "card_statement", amount: 600, category: "サブスク" })]).merges).toHaveLength(0);
-  });
-  it("一回きりの予定は要確認で聞く。お店の手がかりがなければ、日付が1日までのときだけ", () => {
-    const plan = C({ id: "p", status: "plan", source: "manual", amount: 3000, date: "2026-10-17", category: "日用品・通販", name: "スマホケース" });
-    const net = C({ id: "a", source: "card_statement", amount: 3200, date: "2026-10-18", category: "日用品・通販", shop: "SAMPLE.SHOP" });
-    const { merges, review } = findMerges([plan, net]);
-    expect(merges).toHaveLength(0);
-    expect(review[0].reason).toContain("スマホケース");
-    // 4日ずれたら聞かない
-    expect(findMerges([plan, { ...net, date: "2026-10-21" }]).review).toHaveLength(0);
-    // 予定の名前にお店があれば、日付がずれていても聞く（自動ではまとめない）
-    const hinted = findMerges([{ ...plan, name: "サンプルショップ" }, { ...net, date: "2026-10-21", shop: "サンプルショップ 渋谷" }]);
-    expect([hinted.merges.length, hinted.review.length]).toEqual([0, 1]);
-  });
-  it("手入力とメールの明細は、日付が2日以上ずれたら聞かない", () => {
-    const hand = C({ id: "h", amount: 1500, date: "2026-11-01" });
-    for (const date of ["2026-11-03", "2026-11-05", "2026-11-08"]) {
-      const r = findMerges([hand, C({ source: "card_flash", amount: 1500, date, shop: "テストカフェ" })]);
-      expect([r.merges, r.review]).toEqual([[], []]);
-    }
-    expect(findMerges([hand, C({ source: "card_flash", amount: 1500, date: "2026-11-02", shop: "テストカフェ" })]).merges).toHaveLength(1);
-  });
-  it("手入力で選んだ払い方が、メールのお店の名前の後ろ書きと違えばまとめない", () => {
-    const idHand = C({ id: "h", amount: 640, date: "2026-11-01", pay_method: "id" });
-    const idMail = C({ id: "i", source: "card_flash", amount: 640, date: "2026-11-01", shop: "テストマート／ｉＤ" });
-    const nfcMail = C({ id: "n", source: "card_flash", amount: 640, date: "2026-11-01", shop: "テストカフェ／ＮＦＣ" });
-    // iD を選んでいれば、同じ日に同じ金額のタッチの明細があっても迷わない
-    const r = findMerges([idHand, idMail, nfcMail]);
-    expect(r.merges.map((m) => [m.keep.id, m.absorb.id])).toEqual([["i", "h"]]);
-    expect(r.merges[0].patch.pay_method).toBe("id");
-    expect(r.review).toHaveLength(0);
-    // 差し込み・ネットを選んだら、後ろ書きのない明細だけが相手
-    expect(findMerges([{ ...idHand, pay_method: "card" }, idMail]).merges).toHaveLength(0);
-    expect(findMerges([{ ...idHand, pay_method: "card" }, { ...idMail, shop: "SAMPLE.SHOP" }]).merges).toHaveLength(1);
-    // Apple Pay は iD にもタッチにもなるので比べない
-    expect(findMerges([{ ...idHand, pay_method: "apple" }, nfcMail]).merges).toHaveLength(1);
-    // 選んでいなければ（前の版の手入力）、今までどおり
-    expect(findMerges([{ ...idHand, pay_method: null }, nfcMail]).merges).toHaveLength(1);
-    // お店の名前が分からない明細（Mastercard加盟店）は、払い方で除かない
-    expect(findMerges([idHand, { ...nfcMail, shop: "Mastercard加盟店" }]).merges).toHaveLength(1);
-  });
-  it("定期の予定と、知らないお店で費目のない明細は、金額がぴったりのときだけ聞く", () => {
-    const plan = C({ id: "p", status: "plan", source: "recurring", amount: 8000, date: "2026-11-28", category: "通信" });
-    const r = findMerges([plan, C({ source: "card_flash", amount: 6620, date: "2026-11-28", shop: "テスト書店", category: null })]);
-    expect([r.merges, r.review]).toEqual([[], []]);
-  });
-  it("取込履歴の未確認：メールの明細で、まとめられておらず本人がまだ見ていない（locked でない）60日以内のもの", () => {
-    const rows = [
-      C({ id: "a", source: "card_flash", date: "2026-11-30" }),
-      C({ id: "b", source: "card_statement", date: "2026-11-30", locked: true }),
-      C({ id: "c", source: "card_flash", date: "2026-11-30", merged_into: "x" }),
-      C({ id: "d", source: "manual", date: "2026-11-30" }),
-      C({ id: "e", source: "card_flash", date: "2026-09-01" }),
-    ];
-    expect(uncheckedImports(rows, "2026-12-01").map((e) => e.id)).toEqual(["a"]);
-  });
-  it("払い方をメールのお店の名前から出す", () => {
-    expect(["テストマート／ｉＤ", "テストカフェ／ＮＦＣ", "SAMPLE.SHOP", "Mastercard加盟店", "テスト／QUICPay"].map(payMethodOf)).toEqual(["id", "nfc", "card", null, null]);
-  });
-  it("お店の名前のヒントがあれば費目が違ってもまとめ、費目と大費目は予定に合わせる", () => {
-    const plan = C({ id: "p", status: "plan", source: "recurring", amount: 6660, date: "2026-11-10", group: "fixed", category: "定期代", shop: "モバイルSuica" });
-    const flash = C({ id: "f", source: "card_flash", amount: 6660, date: "2026-11-09", category: "交通", shop: "モバイルＳｕｉｃａ（Ａｐｐｌｅ）" });
-    const { merges } = findMerges([plan, flash]);
-    expect(merges[0].absorb.id).toBe("p");
-    expect([merges[0].patch.category, merges[0].patch.group]).toEqual(["定期代", "fixed"]);
-  });
-  it("お店の名前が違えば、同じ金額でもまとめない（速報と明細）", () => {
-    const stmt = C({ id: "s", source: "card_statement", shop: "サンプルマート／ｉＤ", amount: 640, date: "2026-11-21" });
-    const flash = C({ id: "f", source: "card_flash", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-21" });
-    const r = findMerges([stmt, flash]);
-    expect([r.merges, r.review]).toEqual([[], []]);
-    // 同じお店なら、全角・半角や「／ｉＤ」の違いがあってもまとめる
-    expect(findMerges([stmt, C({ id: "g", source: "card_flash", shop: "サンプルマート", amount: 640, date: "2026-11-21" })]).merges).toHaveLength(1);
-  });
-  it("速報と明細は日付が2日以上ずれたらまとめない（同じお店で同じ金額の買い物を何度もする）", () => {
-    const stmt = C({ id: "s", source: "card_statement", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-19" });
-    const flash = C({ id: "f", source: "card_flash", shop: "テスト駅売店／ｉＤ", amount: 640, date: "2026-11-21" });
-    const r = findMerges([stmt, flash]);
-    expect([r.merges, r.review]).toEqual([[], []]);
-  });
-  it("定期の予定は、知らないお店で費目のない明細を自動でまとめず聞く。予定の名前にお店があればまとめる", () => {
-    const plan = C({ id: "p", status: "plan", source: "recurring", amount: 3500, date: "2026-11-03", category: "サブスク", name: "サンプルAI" });
-    const r = findMerges([plan, C({ id: "x", source: "card_flash", shop: "テストスーパー", amount: 3500, date: "2026-11-01", category: null })]);
-    expect(r.merges).toHaveLength(0);
-    expect(r.review[0].candidates[0].id).toBe("p");
-    const m = findMerges([plan, C({ id: "y", source: "card_flash", shop: "サンプルＡＩ　月額", amount: 3500, date: "2026-11-02", category: null })]);
-    expect(m.merges[0]?.absorb.id).toBe("p");
-    // お店の名前が分からない明細（Mastercard加盟店）は今までどおりまとめる
-    expect(findMerges([plan, C({ source: "card_flash", shop: "Mastercard加盟店", amount: 3500, date: "2026-11-03", category: null })]).merges).toHaveLength(1);
-  });
-  it("候補が2件なら要確認。カードが違えばまとめない。「別のもの」はまとめない", () => {
-    const r = findMerges([C({ id: "a", amount: 500 }), C({ id: "b", amount: 500, date: "2026-10-11" }), C({ id: "f", source: "card_flash", amount: 500 })]);
-    expect(r.review[0].candidates.map((c) => c.id).sort()).toEqual(["a", "b"]);
-    expect(findMerges([C({ amount: 500, card: "saison" }), C({ source: "card_flash", amount: 500 })]).merges).toHaveLength(0);
-    expect(findMerges([C({ id: "x", amount: 500, not_dup: ["y"] }), C({ id: "y", source: "card_flash", amount: 500 })]).merges).toHaveLength(0);
   });
 });
 

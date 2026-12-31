@@ -193,8 +193,4 @@ export function applyLabels(s: Settings) {
   PAY_GROUP_LABEL.installment = "計画の支払い";
 }
 
-/** 日付が過ぎたのに予定のままの手入力の予定（口座明細）。自動で作ったものは計上日に自動で確定する */
-export function overduePlans(d: Data, today: string): AccountEntry[] {
-  return d.accounts.filter((e) => e.status === "plan" && e.source === "manual" && e.date < today);
-}
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  addMonths, applyLabels, guideOf, cardPayDate, categorize, closingEnd, closingFor, budgetsFor, DEFAULT_SETTINGS, findMerges, withBills, groupOfCat, missingRecurring, normalizeBills, RESERVE, ruleFor, syncBills, todayJST, ymOf,
+  addMonths, applyLabels, guideOf, cardPayDate, categorize, closingEnd, closingFor, budgetsFor, DEFAULT_SETTINGS, withBills, groupOfCat, missingRecurring, normalizeBills, RESERVE, ruleFor, syncBills, todayJST, ymOf,
   type AccountEntry, type Balance, type Budget, type Loan, type LoanBalance, type PlanMove, type V5Data, type V5Month, type V5Plan, type CardEntry, type Data, type FundSource, type Goal, type MonthSetting, type Plan, type PlanDebt, type PlanFund, type PlanKind, type Recurring, type Rule, type Settings,
 } from "../engine";
 import { backend, newId, V4_TABLES, type Raw, type Row } from "./backend";
@@ -228,9 +228,9 @@ async function maintain(raw: Raw, d: AppData, today: string): Promise<boolean> {
   for (const e of d.accounts) {
     if (e.status === "plan" && (e.source === "recurring" || e.source === "goal") && e.date <= today) { await backend.update("account_entries", e.id, { status: "confirmed" }); wrote = true; }
   }
-  const mailCard = d.settings.cards[0].id;
+  // 定期は実績メールが来ないものだけを入れる決まり。当日を過ぎたら確定にする
   for (const e of d.cards) {
-    if (e.status === "plan" && !e.merged_into && e.card !== mailCard && (e.source === "recurring" || e.source === "goal") && e.date <= today) { await backend.update("card_entries", e.id, { status: "confirmed" }); wrote = true; }
+    if (e.status === "plan" && !e.merged_into && (e.source === "recurring" || e.source === "goal") && e.date <= today) { await backend.update("card_entries", e.id, { status: "confirmed" }); wrote = true; }
   }
   if (wrote) return true;
 
@@ -239,13 +239,6 @@ async function maintain(raw: Raw, d: AppData, today: string): Promise<boolean> {
   for (const u of bills.updates) await backend.update("account_entries", u.id, u.patch as Row);
   for (const id of bills.removes) await backend.remove("account_entries", id);
   if (bills.inserts.length || bills.updates.length || bills.removes.length) return true;
-
-  const { merges } = findMerges(d.cards);
-  for (const m of merges) {
-    if (Object.keys(m.patch).length) await backend.update("card_entries", m.keep.id, m.patch as Row);
-    await backend.update("card_entries", m.absorb.id, { merged_into: m.keep.id });
-    wrote = true;
-  }
 
   if (!wrote && !d.budgets.some((b) => b.month === cur && !b.category.startsWith("#"))) {
     // 今月の費目予算がまだなければ、前の月から引き継いだ値を今月の分として保存する（あとで前の月を直しても、過ぎた月の予算が変わらないように）
@@ -365,34 +358,13 @@ export const actions = {
     }
   },
   /** クレカ明細を消す。この明細にまとめた明細（速報・手入力・予定）も一緒に消す（残すと、まとめが外れてまた出てくる） */
-  /** 取込履歴で「確認済み」にする（本人が見て、費目などをこれでよいと決めた。locked を付ける） */
-  checkCard: (id: string) => backend.update("card_entries", id, { locked: true }),
+
   async deleteCard(d: AppData, id: string) {
     const e = d.cards.find((x) => x.id === id);
     for (const a of d.cards.filter((x) => x.merged_into === id)) await removeRow("card_entries", a);
     await removeRow("card_entries", e ?? { id, source_ref: null });
   },
-  /** まとめを取り消し、以後は別のものとして扱う */
-  async unmerge(d: AppData, absorbedId: string) {
-    const a = d.cards.find((e) => e.id === absorbedId);
-    if (!a?.merged_into) return;
-    const keep = d.cards.find((e) => e.id === a.merged_into);
-    await backend.update("card_entries", absorbedId, { merged_into: null, not_dup: [...new Set([...a.not_dup, a.merged_into])] });
-    if (keep) await backend.update("card_entries", keep.id, { not_dup: [...new Set([...keep.not_dup, absorbedId])] });
-  },
-  async merge(keep: CardEntry, absorb: CardEntry) {
-    const patch: Row = {};
-    if (absorb.locked || absorb.source === "manual" || absorb.status === "plan") { if (absorb.category) patch.category = absorb.category; patch.group = absorb.group; patch.locked = true; }
-    if (!keep.name && absorb.name) patch.name = absorb.name;
-    if (!keep.memo && absorb.memo) patch.memo = absorb.memo;
-    if (!keep.tatekae && absorb.tatekae) patch.tatekae = absorb.tatekae;
-    await backend.update("card_entries", keep.id, patch);
-    await backend.update("card_entries", absorb.id, { merged_into: keep.id });
-  },
-  async notDup(a: CardEntry, others: CardEntry[]) {
-    await backend.update("card_entries", a.id, { not_dup: [...new Set([...a.not_dup, ...others.map((o) => o.id)])] });
-    for (const o of others) await backend.update("card_entries", o.id, { not_dup: [...new Set([...o.not_dup, a.id])] });
-  },
+
 
   /**
    * クレカ支払いの確定の額を入れる（三井はメールから自動）。null なら見込みに戻す（引落日が来ていなければ予定に戻る）
@@ -452,7 +424,6 @@ export const actions = {
   saveRule: (pattern: string, category: string) => backend.insert("rules", [{ pattern, category }], { onConflict: "pattern", merge: true }),
   deleteRule: (id: string) => backend.remove("rules", id),
 
-  resolveReview: (id: string) => backend.update("review", id, { resolved: true }),
 
 };
 

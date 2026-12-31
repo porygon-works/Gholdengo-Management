@@ -14,13 +14,12 @@ import { Input5, type InputKind } from "./Input5";
 import { Ledger5, type LedgerKind } from "./Ledger5";
 import { Login } from "./Login";
 import { VERSION_LABEL } from "./version";
-import { reviewCount, ReviewView } from "./Review";
 import { SettingsView } from "./Settings";
 
-type Screen = "home" | "ledger" | "input" | "flow" | "plans" | "settings" | "review";
-const TITLES: Record<Screen, string> = { home: "ホーム", ledger: "明細", input: "入力", flow: "見通し", plans: "計画", settings: "設定", review: "要確認" };
+type Screen = "home" | "ledger" | "input" | "flow" | "plans" | "settings";
+const TITLES: Record<Screen, string> = { home: "ホーム", ledger: "明細", input: "入力", flow: "見通し", plans: "計画", settings: "設定" };
 const TAB_LABEL: Record<string, string> = { home: "ホーム", ledger: "明細", input: "入力", flow: "見通し", plans: "計画" };
-const SCREENS: Screen[] = ["home", "ledger", "input", "flow", "plans", "settings", "review"];
+const SCREENS: Screen[] = ["home", "ledger", "input", "flow", "plans", "settings"];
 const WITH_MONTH: Screen[] = ["ledger", "settings"];
 
 const ICONS = {
@@ -65,7 +64,6 @@ function Main() {
 
   useEffect(() => { try { localStorage.setItem("gholdengo.screen", screen); } catch { /* なし */ } }, [screen]);
   const go = (s: Screen) => { setScreen(s); setMenu(false); window.scrollTo(0, 0); };
-  const reviews = data ? reviewCount(data, today) : 0;
   const openEntry = (o: Open) => setSheet(o);
   /** 内訳の行から明細を開く */
   const openPartRow = (r: PartRow) => {
@@ -92,7 +90,6 @@ function Main() {
           )}
           <button className="iconbtn" aria-label="メニュー" onClick={() => setMenu(true)}>
             <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-            {reviews > 0 && <span className="dot">{reviews}</span>}
           </button>
         </header>
 
@@ -100,9 +97,8 @@ function Main() {
 
         {!data ? <div className="empty">読み込み中…</div> : (
           <main>
-            {screen === "home" && <Home5 data={data} today={today} reviews={reviews} openPart={setPart} onOpen={openEntry} go={(to, cat) => {
+            {screen === "home" && <Home5 data={data} today={today} openPart={setPart} onOpen={openEntry} go={(to, cat) => {
               if (to === "ledger") { setFocusCat(cat ?? null); setFocusKind(cat ? "out" : null); setMonth(ymOf(today)); go("ledger"); }
-              else if (to === "imports") { setFocusCat(null); setFocusKind("imp"); setMonth(ymOf(today)); go("ledger"); }
               else go(to === "outlook" ? "flow" : to);
             }} />}
             {screen === "ledger" && <Ledger5 data={data} month={month} today={today} focusCat={focusCat} focusKind={focusKind} onOpen={openEntry} onAdd={(k) => openInput(k)} />}
@@ -110,7 +106,6 @@ function Main() {
             {screen === "flow" && <Outlook5 data={data} today={today} onOpen={openEntry} />}
             {screen === "plans" && <Plans5 store={store} data={data} today={today} openPart={setPart} />}
             {screen === "settings" && <SettingsView store={store} data={data} month={month} onOpen={openEntry} onInput={() => openInput("in", "bonus")} />}
-            {screen === "review" && <ReviewView store={store} data={data} today={today} onOpen={openEntry} />}
           </main>
         )}
       </div>
@@ -130,7 +125,6 @@ function Main() {
             <h3>メニュー</h3>
             <button onClick={() => go("settings")}>設定</button>
             <button onClick={() => openInput("balance")}>残高入力</button>
-            <button onClick={() => go("review")}>要確認 <span className="num">{reviews || ""}</span></button>
             <button onClick={() => { setMenu(false); store.refresh(); }}>再読込</button>
             {supabase && <button onClick={() => supabase!.auth.signOut()}>ログアウト</button>}
             <div className="note">{backend.mode === "local" ? "お試しモード：データはこの端末のブラウザの中だけにあります。" : "データは Supabase に保存しています。"}</div>
