@@ -42,8 +42,8 @@ export const estimatePayday = (d: Data, ym: string) => shiftBusiness(dayOf(ym, d
  * v5 の請求。前の版の分割（返済）の明細は入れない（借入の返済は借入から出す）。
  * 確定の額（カード会社の額）には、そのカードで一緒に引き落とされる借入の返済が入っているので、それを引く
  */
-export function bills5(d: Data, payYm: string): Bill[] {
-  return billsFor(d, payYm).map((b) => {
+export function bills5(d: Data, payYm: string, today: string): Bill[] {
+  return billsFor(d, payYm, today).map((b) => {
     const items = b.items.filter((e) => e.group !== "installment");
     const estimate = items.reduce((a, e) => a + e.amount, 0);
     if (!billFixed(b.row)) return { ...b, items, estimate, amount: estimate };
@@ -62,7 +62,7 @@ function unpaidCards(d: Data, t: string, extra: (b: Bill) => number = () => 0): 
   const ym = ymOf(t), end = monthEnd(ym);
   const rows: PartRow[] = [];
   for (let k = -3; k <= 3; k++) {
-    for (const b of bills5(d, addMonths(ym, k))) {
+    for (const b of bills5(d, addMonths(ym, k), t)) {
       if (b.date <= t) continue;
       const used = billFixed(b.row) ? (b.closingYm <= ym ? b.amount : 0) : b.items.filter((e) => e.date <= end).reduce((a, e) => a + e.amount, 0);
       const amount = used + extra(b);

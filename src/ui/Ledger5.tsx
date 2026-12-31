@@ -29,6 +29,7 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
   useEffect(() => { if (focusKind) setKind(focusKind); }, [focusKind]);
   const [view, setView] = useState<View>(() => (store("gholdengo.ledger5.view") as View) || "cat");
   const [pay, setPay] = useState("all");
+  const [showPlans, setShowPlans] = useState(false);
   useEffect(() => { store("gholdengo.ledger5.kind2", kind); store("gholdengo.ledger5.view", view); }, [kind, view]);
   const [open, setOpen] = useState<string | null>(focusCat);
   useEffect(() => { setOpen(focusCat); if (focusCat) { setView("cat"); setKind("out"); setPay("all"); } }, [focusCat]);
@@ -36,9 +37,11 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
   const v = budgetView(data, month, today);
   const unchecked = uncheckedImports(data.cards, today).length;
   const s = data.settings;
+  // 過ぎた手入力の予定はデフォルトで出さない（実績が別に登録されるため）。「予定込み」で見られる
+  const pastPlan = (e: { status: string; source: string; date: string }) => !showPlans && e.status === "plan" && e.source === "manual" && e.date < today;
   const outs: Row[] = [
-    ...data.cards.filter((e) => isLive(e) && ymOf(e.date) === month).map((e) => ({ e, card: true as const })),
-    ...data.accounts.filter((e) => e.direction === "out" && e.group !== "card" && ymOf(e.date) === month).map((e) => ({ e, card: false as const })),
+    ...data.cards.filter((e) => isLive(e) && ymOf(e.date) === month && !pastPlan(e)).map((e) => ({ e, card: true as const })),
+    ...data.accounts.filter((e) => e.direction === "out" && e.group !== "card" && ymOf(e.date) === month && !pastPlan(e)).map((e) => ({ e, card: false as const })),
   ];
   const ins: Row[] = data.accounts.filter((e) => e.account === "bank" && e.direction === "in" && ymOf(e.date) === month).map((e) => ({ e, card: false as const }));
   const pays: [string, string][] = [["all", "全部"], ...s.cards.map((c) => [`card:${c.id}`, c.name] as [string, string]), ["bank", "口座"], ["wallet", "財布"], ["atm", "ATM"]];
@@ -70,6 +73,7 @@ export function Ledger5({ data, month, today, focusCat, focusKind, onOpen, onAdd
             </div>
             <div className="seg" role="group" aria-label="払い方" style={{ marginTop: 8 }}>
               {pays.map(([k, l]) => <button key={k} type="button" aria-pressed={pay === k} onClick={() => setPay(k)}>{l}</button>)}
+              <button type="button" aria-pressed={showPlans} onClick={() => setShowPlans(!showPlans)}>予定込み</button>
             </div>
           </>
         )}

@@ -41,7 +41,7 @@ export function projectedRows(d: Data, today: string, to: string): FlowRow5[] {
   }
   const extra = assumed(d, today);
   for (let ym = addMonths(cur, -1); ym <= addMonths(last, 1); ym = addMonths(ym, 1)) {
-    for (const b of bills5(d, ym)) {
+    for (const b of bills5(d, ym, today)) {
       if (b.date <= today || b.date > to) continue;
       const amount = b.amount + (b.row?.locked ? 0 : extra(b.card.id, b.closingYm));
       if (amount > 0) rows.push({ date: b.date, name: `${b.card.name} ${+b.closingYm.slice(5)}月分`, amount: -amount, kind: "bill", virtual: !b.row, ref: b.row ? { kind: "account", id: b.row.id } : { kind: "virtual", id: `bill:${b.card.id}:${b.date}` } });

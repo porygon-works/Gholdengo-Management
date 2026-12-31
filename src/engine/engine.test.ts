@@ -205,7 +205,7 @@ describe("クレカの請求（口座明細のクレカ支払い）", () => {
     ],
   });
   it("見込み＝締め期間のクレカ明細（予定・立替を含む。分割（購入）を除く）", () => {
-    const [smbc, saison] = billsFor(d, "2026-11");
+    const [smbc, saison] = billsFor(d, "2026-11", "2026-10-21");
     expect([smbc.date, smbc.estimate, smbc.amount]).toEqual(["2026-11-26", 16000, 16000]);
     expect([saison.date, saison.estimate]).toEqual(["2026-11-04", 80000]);
   });
@@ -215,16 +215,17 @@ describe("クレカの請求（口座明細のクレカ支払い）", () => {
     const virt = accountsWithBills(d, "2026-10-21", ["2026-11"]).filter((e) => e.group === "card");
     expect(virt.map((e) => [e.name, e.date, e.amount, e.status])).toEqual([["三井 10月分", "2026-11-26", 16000, "plan"], ["セゾン 10月分", "2026-11-04", 80000, "plan"]]);
     // 引落日が来た：見込みの額で確定の行を作る
-    expect(syncBills(d, "2026-11-26", ["2026-11"]).inserts.map((e) => [e.name, e.amount, e.status])).toEqual([["三井 10月分", 16000, "confirmed"], ["セゾン 10月分", 80000, "confirmed"]]);
+    // 引落日には手入力の予定（10/31）は当日を過ぎているので数えない。実績が別に登録される前提
+    expect(syncBills(d, "2026-11-26", ["2026-11"]).inserts.map((e) => [e.name, e.amount, e.status])).toEqual([["三井 10月分", 13000, "confirmed"], ["セゾン 10月分", 70000, "confirmed"]]);
     // 前の版の見込みの行：先の日付なら消す、引落日が来ていれば確定にする
     const row = A({ id: "r", group: "card", card: "smbc", status: "plan", amount: 1, date: "2026-11-26", source: "card_bill", source_ref: "bill:smbc:2026-11-26" });
     expect(syncBills({ ...d, accounts: [row] }, "2026-10-21", ["2026-11"]).removes).toEqual(["r"]);
-    expect(syncBills({ ...d, accounts: [row] }, "2026-11-26", ["2026-11"]).updates).toEqual([{ id: "r", patch: { status: "confirmed", amount: 16000 } }]);
+    expect(syncBills({ ...d, accounts: [row] }, "2026-11-26", ["2026-11"]).updates).toEqual([{ id: "r", patch: { status: "confirmed", amount: 13000 } }]);
     // 確定の額が入った行は変えない・消さない
     const done = { ...row, status: "confirmed" as const, amount: 15800, locked: true };
     const s1 = syncBills({ ...d, accounts: [done] }, "2026-10-21", ["2026-11"]);
     expect([s1.updates, s1.removes]).toEqual([[], []]);
-    expect(billsFor({ ...d, accounts: [done] }, "2026-11")[0].amount).toBe(15800);
+    expect(billsFor({ ...d, accounts: [done] }, "2026-11", "2026-10-21")[0].amount).toBe(15800);
   });
 });
 

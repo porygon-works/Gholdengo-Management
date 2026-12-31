@@ -40,6 +40,8 @@ export function Home5({ data, today, reviews, openPart, onOpen, go }: {
   const varCats = v.cats.filter((c) => !c.fixed);
   const used = varCats.reduce((a, c) => a + c.used, 0), planned = varCats.reduce((a, c) => a + c.planned, 0);
   const daysLeft = lastDay(ym) - +today.slice(8) + 1;
+  // 今日の手入力の予定は予算残額に入れていない（実績が別に来る）ので、額だけ添える
+  const todayPlans = [...data.cards, ...data.accounts].filter((e) => e.status === "plan" && e.source === "manual" && e.date === today && ("direction" in e ? e.direction === "out" : isLive(e))).reduce((a, e) => a + e.amount, 0);
   // 余裕額の先の動き（60日）と、返済の計画があれば返したあとの見込み
   const days = useMemo(() => (data.balances.length ? outlook(data, today, today, addDays(today, 60)) : []), [data, today]);
   const bankNow = useMemo(() => bankOn(data, today).amount, [data, today]);
@@ -61,7 +63,7 @@ export function Home5({ data, today, reviews, openPart, onOpen, go }: {
           <span className="lb">予算残額</span>
           <span className="v">{money(v.left.amount)}<span className="go">›</span></span>
           <span className={`meter ${v.left.amount < 0 ? "over" : ""}`}><i style={{ width: `${pct(used, v.budget)}%` }} /><i className="p" style={{ width: `${pct(planned, v.budget)}%` }} /></span>
-          <span className="sub2"><span>予算 <b>{money(v.budget)}</b></span><span>残り{daysLeft}日{v.left.amount > 0 && daysLeft ? `・1日 ${money(Math.floor(v.left.amount / daysLeft))}` : ""}</span></span>
+          <span className="sub2"><span>予算 <b>{money(v.budget)}</b>{todayPlans > 0 && <>・今日の予定 <b>{money(todayPlans)}</b></>}</span><span>残り{daysLeft}日{v.left.amount > 0 && daysLeft ? `・1日 ${money(Math.floor(v.left.amount / daysLeft))}` : ""}</span></span>
         </button>
         <button className={`tile slack ${slack.amount < 0 ? "neg" : ""}`} onClick={() => openPart(slack)} aria-label="余裕額の内訳">
           <span className="lb">余裕額</span>

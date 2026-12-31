@@ -30,7 +30,7 @@ export const example = (): Data => D({
     card({ id: "oct-use", card: "smbc", date: "2026-10-15", amount: 170000, category: "食料品" }),
     card({ id: "oct-rent", card: "saison", date: "2026-10-01", amount: 80000, group: "fixed", category: "家賃" }),
     card({ id: "nov-rent", card: "saison", date: "2026-11-01", amount: 80000, group: "fixed", category: "家賃" }),
-    card({ id: "dec-rent", card: "saison", date: "2026-12-01", amount: 80000, group: "fixed", category: "家賃", status: "plan" }),
+    card({ id: "dec-rent", card: "saison", date: "2026-12-01", amount: 80000, group: "fixed", category: "家賃", status: "plan", source: "recurring" }),
   ],
   accounts: [
     acc({ id: "nov-pay", direction: "in", group: "salary", name: "給与", date: "2026-11-16", amount: 250000, status: "plan" }),

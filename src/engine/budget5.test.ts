@@ -75,3 +75,18 @@ describe("予算残額と費目別残額", () => {
     expect(budgetView(d, "2026-11", "2026-11-20").left.amount).toBe(170000);
   });
 });
+
+describe("手入力の予定", () => {
+  it("未来の予定は数え、当日と過ぎた予定は数えない。定期由来の予定は数える", () => {
+    const d = D({ ...base(), v5: { months: [{ month: "2026-11", budget: 100000, source: "decided" }] }, cards: [
+      card({ date: "2026-11-20", amount: 5000, status: "plan", source: "manual", name: "未来の予定" }),
+      card({ date: "2026-11-15", amount: 8000, status: "plan", source: "manual", name: "当日の予定" }),
+      card({ date: "2026-11-10", amount: 12000, status: "plan", source: "manual", name: "過ぎた予定" }),
+      card({ date: "2026-11-10", amount: 3000, status: "plan", source: "recurring", name: "定期の予定" }),
+      card({ date: "2026-11-10", amount: 12100, status: "confirmed", source: "card_flash", name: "実績" }),
+    ] });
+    const v = budgetView(d, "2026-11", "2026-11-15");
+    // 予算100,000 − 使った12,100 − 予定（未来5,000＋定期3,000）
+    expect(v.left.amount).toBe(100000 - 12100 - 8000);
+  });
+});

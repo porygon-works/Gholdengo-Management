@@ -1,5 +1,5 @@
 import { ymOf } from "./dates";
-import { isLive } from "./merge";
+import { isExpiredManualPlan, isLive } from "./merge";
 import { budgetsFor } from "./compute";
 import { leaf, ofRows, sum, type Part, type PartRow } from "./breakdown";
 import { loanMonthlyOf } from "./loan";
@@ -51,19 +51,19 @@ export const linkedSpends = (d: Data) => new Set(d.v5.moves.map((m) => spendTarg
  * その月の、予算に数える出費。クレカ明細の変動費・固定費・v5 でリボに回した明細（その費目で数える）と、口座明細の出金の変動費・固定費。
  * 計画にひも付けた購入と、v4 の計画の取引は数えない
  */
-function spends(d: Data, ym: string): Spend5[] {
+function spends(d: Data, ym: string, today: string): Spend5[] {
   const s = d.settings;
   const linked = linkedSpends(d);
   const out: Spend5[] = [];
   for (const e of d.cards) {
-    if (!isLive(e) || ymOf(e.date) !== ym || linked.has(`card:${e.id}`)) continue;
+    if (!isLive(e) || ymOf(e.date) !== ym || linked.has(`card:${e.id}`) || isExpiredManualPlan(e, today)) continue;
     // リボに回した明細は、v5 で回したもの（回した日がある）だけ数える。前の版の分割（購入）は予算の外で買ったもの
     if (e.group !== "variable" && e.group !== "fixed" && !(e.group === "purchase" && e.revolved_at)) continue;
     const fixed = e.group === "fixed" || (e.group === "purchase" && isFixedCat(s, e.category));
     out.push({ fixed, category: e.category, plan: e.status === "plan", own: ownCost(e), row: cardRow(e, ownCost(e)) });
   }
   for (const e of d.accounts) {
-    if (e.direction !== "out" || ymOf(e.date) !== ym || (e.group !== "variable" && e.group !== "fixed") || e.plan_id || linked.has(`account:${e.id}`)) continue;
+    if (e.direction !== "out" || ymOf(e.date) !== ym || (e.group !== "variable" && e.group !== "fixed") || e.plan_id || linked.has(`account:${e.id}`) || isExpiredManualPlan(e, today)) continue;
     out.push({ fixed: e.group === "fixed", category: e.category, plan: e.status === "plan", own: e.amount, row: accountRow(e) });
   }
   return out;
@@ -81,14 +81,14 @@ export interface BudgetView {
   fixedLeft: number; // 固定費の費目で、まだ使っていない予算の合計
 }
 
-export function budgetView(d: Data, ym: string, _today: string): BudgetView {
+export function budgetView(d: Data, ym: string, today: string): BudgetView {
   const s = d.settings;
   const mb = monthBudget(d, ym);
   const budgets = budgetsFor(d, ym);
   const rows = new Map<string, CatLeft>();
   for (const c of budgetCats(s)) rows.set(c, { cat: c, fixed: isFixedCat(s, c), budget: budgets.get(c) || 0, used: 0, planned: 0, left: 0, over: false, rows: [] });
   const used: PartRow[] = [], planned: PartRow[] = [];
-  for (const x of spends(d, ym)) {
+  for (const x of spends(d, ym, today)) {
     // 費目の一覧にない費目と未分類は、予備で数える
     const r = rows.get(x.category && rows.has(x.category) ? x.category : RESERVE)!;
     if (x.plan) r.planned += x.own; else r.used += x.own;

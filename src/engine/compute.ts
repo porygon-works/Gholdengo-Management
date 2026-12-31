@@ -1,5 +1,5 @@
-import { addMonths, ymOf } from "./dates";
-import { isLive } from "./merge";
+import { addMonths, todayJST, ymOf } from "./dates";
+import { isExpiredManualPlan, isLive } from "./merge";
 import { cardOf, cardPayDate, closingFor, closingMonth, ownCost, recurringDue } from "./schedule";
 import {
   ACCOUNT_GROUP_LABEL, CARD_GROUP_LABEL, RESERVE,
@@ -55,12 +55,12 @@ export interface Bill {
 }
 
 /** 引落月 payYm の、カードごとの請求 */
-export function billsFor(d: Data, payYm: string): Bill[] {
+export function billsFor(d: Data, payYm: string, today: string = todayJST()): Bill[] {
   const s = d.settings;
   return s.cards.map((c) => {
     const closingYm = closingFor(payYm, s, c.id);
     const date = cardPayDate(closingYm, s, c.id);
-    const items = d.cards.filter((e) => isLive(e) && e.group !== "purchase" && cardOf(s, e.card).id === c.id && closingMonth(e.date, s, c.id) === closingYm).sort((a, b) => a.date.localeCompare(b.date));
+    const items = d.cards.filter((e) => isLive(e) && !isExpiredManualPlan(e, today) && e.group !== "purchase" && cardOf(s, e.card).id === c.id && closingMonth(e.date, s, c.id) === closingYm).sort((a, b) => a.date.localeCompare(b.date));
     const estimate = items.reduce((a, e) => a + e.amount, 0);
     const row = d.accounts.find((e) => e.source_ref === billRef(c.id, date)) ?? null;
     const amount = row && (row.status === "confirmed" || row.locked) ? row.amount : estimate;
@@ -105,7 +105,7 @@ export function syncBills(d: Data, today: string, payMonths: string[]) {
   const updates: { id: string; patch: Partial<AccountEntry> }[] = [];
   const removes = d.accounts.filter((e) => e.source === "card_bill" && e.status === "plan" && !e.locked && e.date > today).map((e) => e.id);
   for (const ym of payMonths) {
-    for (const b of billsFor(d, ym)) {
+    for (const b of billsFor(d, ym, today)) {
       if (b.date > today) continue;
       if (!b.row) { if (b.estimate > 0 && !d.removedRefs?.includes(billRef(b.card.id, b.date))) inserts.push(billEntry(b, today)); continue; }
       if (b.row.status === "plan") updates.push({ id: b.row.id, patch: b.row.locked ? { status: "confirmed" } : { status: "confirmed", amount: b.estimate } });
@@ -122,7 +122,7 @@ export function withBills<T extends Data>(d: T, today: string): T {
 
 /** 保存していない請求の行も足した口座明細（計算用。来月の請求はまだ行がないことがある） */
 export function accountsWithBills(d: Data, today: string, payMonths: string[]): AccountEntry[] {
-  const extra = payMonths.flatMap((ym) => billsFor(d, ym)).filter((b) => !b.row && b.estimate > 0).map((b) => ({ id: `virtual:${b.card.id}:${b.date}`, ...billEntry(b, today) }));
+  const extra = payMonths.flatMap((ym) => billsFor(d, ym, today)).filter((b) => !b.row && b.estimate > 0).map((b) => ({ id: `virtual:${b.card.id}:${b.date}`, ...billEntry(b, today) }));
   return [...d.accounts, ...extra];
 }
 
